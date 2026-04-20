@@ -36,7 +36,7 @@ const RARITY_GLOW = {
 };
 const RARITY_LABEL = { COMMON: 'C', RARE: 'R', EPIC: 'E', LEGENDARY: 'L' };
 
-const NO_REMOVE_SLOTS = new Set(['avatarClothesBodyId', 'avatarEyesId']);
+const NO_REMOVE_SLOTS = new Set(['avatarClothesBodyId', 'avatarEyesId', 'gravestoneId']);
 
 const SLOT_TO_TYPE = {
   avatarBackId:        'BACK',
@@ -433,6 +433,7 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
   const [showScrollTop, setShowScrollTop] = useState(false);
   const loaderRef  = useRef(null);
   const scrollRef  = useRef(null);
+  const searchRef  = useRef(null);
   const processedLenRef = useRef(0);
 
   useEffect(() => {
@@ -443,6 +444,16 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
   }, [resetKey]);
 
   const favIds = useMemo(() => (getFavIds && itemType ? getFavIds(itemType) : []), [getFavIds, itemType]);
+
+  const handleSearchChange = useCallback((e) => {
+    const val = e.target.value;
+    setFilters(p => ({ ...p, search: val }));
+  }, []);
+
+  const clearSearch = useCallback(() => {
+    setFilters(p => ({ ...p, search: '' }));
+    if (searchRef.current) searchRef.current.focus();
+  }, []);
 
   const processed = useMemo(() => {
     let list = [...items];
@@ -539,24 +550,36 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
   return (
     <div style={{ display:'flex', flexDirection:'column', height:'100%', minHeight:0, position:'relative' }}>
       <div style={{ display:'flex', alignItems:'center', gap:5, padding:'5px 8px', borderBottom:'1px solid rgba(255,255,255,0.05)', flexShrink:0 }}>
-        <button onClick={() => setFilterOpen(true)} style={{ display:'flex', alignItems:'center', gap:5, padding:'5px 11px', borderRadius:8, fontSize:11, fontWeight:600, border:`1.5px solid ${hasFilter?'#7c3aed':'rgba(255,255,255,0.09)'}`, background:hasFilter?'rgba(124,58,237,0.15)':'rgba(255,255,255,0.04)', color:hasFilter?'#a78bfa':'#64748b', cursor:'pointer' }}>
-          🔍 {hasFilter ? (filters.onlyFavs ? '⭐ Favoriler' : 'Filtreli') : 'Filtre'}
+        <button onClick={() => setFilterOpen(true)} style={{ display:'flex', alignItems:'center', gap:5, padding:'5px 11px', borderRadius:8, fontSize:11, fontWeight:600, border:`1.5px solid ${hasFilter?'#7c3aed':'rgba(255,255,255,0.09)'}`, background:hasFilter?'rgba(124,58,237,0.15)':'rgba(255,255,255,0.04)', color:hasFilter?'#a78bfa':'#64748b', cursor:'pointer', flexShrink:0 }}>
+          🔍 {hasFilter && !filters.search ? (filters.onlyFavs ? '⭐' : '●') : 'Filtre'}
         </button>
+        <div style={{ flex:1, position:'relative', minWidth:0 }}>
+          <input
+            ref={searchRef}
+            value={filters.search}
+            onChange={handleSearchChange}
+            placeholder="Ara…"
+            style={{ width:'100%', background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:7, padding:'5px 24px 5px 8px', fontSize:12, color:'#e2e8f0', outline:'none', boxSizing:'border-box' }}
+          />
+          {filters.search && (
+            <button onClick={clearSearch} style={{ position:'absolute', right:5, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', color:'#475569', cursor:'pointer', fontSize:12, padding:0, lineHeight:1 }}>✕</button>
+          )}
+        </div>
         {onToggleFav && itemType && (
           <button onClick={() => setFilters(p => ({ ...p, onlyFavs:!p.onlyFavs }))}
-            style={{ padding:'5px 9px', borderRadius:8, fontSize:12, fontWeight:700, border:`1.5px solid ${filters.onlyFavs?'rgba(234,179,8,0.5)':'rgba(255,255,255,0.09)'}`, background:filters.onlyFavs?'rgba(234,179,8,0.15)':'rgba(255,255,255,0.04)', color:filters.onlyFavs?'#fbbf24':'#64748b', cursor:'pointer' }}>
+            style={{ padding:'5px 9px', borderRadius:8, fontSize:12, fontWeight:700, border:`1.5px solid ${filters.onlyFavs?'rgba(234,179,8,0.5)':'rgba(255,255,255,0.09)'}`, background:filters.onlyFavs?'rgba(234,179,8,0.15)':'rgba(255,255,255,0.04)', color:filters.onlyFavs?'#fbbf24':'#64748b', cursor:'pointer', flexShrink:0 }}>
             ⭐ {favIds.length}
           </button>
         )}
         {showScrollTop && (
           <button onClick={scrollToTop}
-            style={{ padding:'5px 9px', borderRadius:8, fontSize:12, fontWeight:700, border:'1.5px solid rgba(255,255,255,0.09)', background:'rgba(255,255,255,0.04)', color:'#64748b', cursor:'pointer' }}>
-            ↑ Başa
+            style={{ padding:'5px 9px', borderRadius:8, fontSize:12, fontWeight:700, border:'1.5px solid rgba(255,255,255,0.09)', background:'rgba(255,255,255,0.04)', color:'#64748b', cursor:'pointer', flexShrink:0 }}>
+            ↑
           </button>
         )}
-        <span style={{ flex:1, textAlign:'right', fontSize:10, color:'#334155' }}>{processed.length.toLocaleString()} / {items.length.toLocaleString()}</span>
+        <span style={{ fontSize:10, color:'#334155', flexShrink:0 }}>{processed.length.toLocaleString()}</span>
         {canRemove && (
-          <button onClick={onRemove} style={{ padding:'5px 10px', borderRadius:8, fontSize:11, fontWeight:600, border:'1px solid rgba(239,68,68,0.3)', background:'rgba(239,68,68,0.08)', color:'#f87171', cursor:'pointer' }}>✕ Kaldır</button>
+          <button onClick={onRemove} style={{ padding:'5px 10px', borderRadius:8, fontSize:11, fontWeight:600, border:'1px solid rgba(239,68,68,0.3)', background:'rgba(239,68,68,0.08)', color:'#f87171', cursor:'pointer', flexShrink:0 }}>✕</button>
         )}
       </div>
       <div ref={scrollRef} onScroll={handleScroll} style={{ flex:1, overflowY:'auto', padding:'6px 8px 12px' }}>

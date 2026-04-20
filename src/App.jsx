@@ -177,8 +177,55 @@ export default function App() {
   const [configLoaded, setConfigLoaded] = useState(false);
   const [needsName,    setNeedsName]    = useState(false);
   const [itemsVersion, setItemsVersion] = useState(null);
+  const [ptrActive,    setPtrActive]    = useState(false);
 
   const saveEquippedTimerRef = useRef(null);
+  const ptrStartY = useRef(null);
+  const ptrEl     = useRef(null);
+
+  // Pull-to-refresh: 72px kaydırınca tetikle, data/auth kaybetme
+  useEffect(() => {
+    const THRESHOLD = 72;
+    let pulling = false;
+
+    const onTouchStart = (e) => {
+      if (window.scrollY === 0) {
+        ptrStartY.current = e.touches[0].clientY;
+        pulling = true;
+      }
+    };
+
+    const onTouchMove = (e) => {
+      if (!pulling || ptrStartY.current === null) return;
+      const dy = e.touches[0].clientY - ptrStartY.current;
+      if (dy > 10) setPtrActive(dy >= THRESHOLD);
+    };
+
+    const onTouchEnd = () => {
+      if (!pulling) return;
+      pulling = false;
+      if (ptrActive) {
+        setPtrActive(false);
+        ptrStartY.current = null;
+        // Auth state, localStorage, IndexedDB korunuyor
+        // Sadece React state temizlenip yeniden mount edilir
+        window.location.reload();
+      } else {
+        setPtrActive(false);
+        ptrStartY.current = null;
+      }
+    };
+
+    document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchmove',  onTouchMove,  { passive: true });
+    document.addEventListener('touchend',   onTouchEnd);
+
+    return () => {
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchmove',  onTouchMove);
+      document.removeEventListener('touchend',   onTouchEnd);
+    };
+  }, [ptrActive]);
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'admin', 'config'), (snap) => {
@@ -279,6 +326,13 @@ export default function App() {
 
   return (
     <AuthContext.Provider value={ctx}>
+      {ptrActive && (
+        <div style={{ position:'fixed', top:0, left:0, right:0, zIndex:99999, display:'flex', alignItems:'center', justifyContent:'center', padding:'10px 0', background:'rgba(124,58,237,0.15)', backdropFilter:'blur(6px)', borderBottom:'1px solid rgba(124,58,237,0.3)' }}>
+          <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+          <div style={{ width:18, height:18, borderRadius:'50%', border:'2px solid rgba(167,139,250,0.3)', borderTopColor:'#a78bfa', animation:'spin 0.7s linear infinite', marginRight:8 }} />
+          <span style={{ fontSize:12, color:'#a78bfa', fontWeight:600 }}>Yenileniyor…</span>
+        </div>
+      )}
       {needsName && <UsernameModal onSave={saveUsername} />}
       <div style={{ paddingBottom: showNav ? 60 : 0, minHeight:'100dvh', background:'#030712' }}>
         {view === VIEWS.LOGIN    && <Login />}

@@ -226,8 +226,8 @@ export const SKIN_COLOR_HEX = {
 export const DEFAULT_EQUIPPED = {
   skinColor:           2,
   bodyPaintSlug:       'skin-2',
-  avatarClothesBodyId: null,
-  avatarEyesId:        null,
+  avatarClothesBodyId: 'upd',
+  avatarEyesId:        'tHC',
   avatarHairId:        null,
   avatarHatId:         null,
   avatarGlassesId:     null,
@@ -235,7 +235,7 @@ export const DEFAULT_EQUIPPED = {
   avatarBackId:        null,
   avatarMaskId:        null,
   avatarMouthId:       null,
-  gravestoneId:        null,
+  gravestoneId:        'yn6',
   badgeId:             null,
 };
 
