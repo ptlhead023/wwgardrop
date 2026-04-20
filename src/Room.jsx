@@ -27,6 +27,7 @@ function guardedSnapshot(buildQuery, onData, onErr) {
 const ROOM_COST = 10;
 const ROOM_COST_PRIVATE = 25;
 const HEARTBEAT_MS = 20000;
+const HOLD_MS = 4000;
 
 function timeAgo(ts) {
   if (!ts) return '';
@@ -293,19 +294,69 @@ function OutfitSetsModal({ onClose, typeGroups, onApply }) {
   );
 }
 
+/* ─── Hold-to-send animasyonu için global style ─── */
+const HOLD_STYLE = `
+@keyframes holdRing {
+  from { stroke-dashoffset: 100; }
+  to   { stroke-dashoffset: 0; }
+}
+@keyframes holdPulse {
+  0%,100% { transform: scale(1); }
+  50%      { transform: scale(0.96); }
+}
+@keyframes bubbleIn {
+  from { opacity:0; transform:translateX(-50%) translateY(8px); }
+  to   { opacity:1; transform:translateX(-50%) translateY(0); }
+}
+`;
+
+/* ─── ChatMessage: basılı tutarak gönder (4 sn) ─── */
 function ChatMessage({ msg, myUid, onWearItem }) {
   const isMe = msg.uid === myUid;
   const isSystem = msg.uid === 'system';
   const isItem = msg.type === 'item';
-  const holdTimerRef = useRef(null);
+  const holdTimerRef  = useRef(null);
+  const animFrameRef  = useRef(null);
+  const startTimeRef  = useRef(null);
+  const [holdPct, setHoldPct] = useState(0); // 0-100
   const [holding, setHolding] = useState(false);
 
-  const startHold = () => {
+  const cancelHold = useCallback(() => {
+    clearTimeout(holdTimerRef.current);
+    cancelAnimationFrame(animFrameRef.current);
+    setHolding(false);
+    setHoldPct(0);
+    startTimeRef.current = null;
+  }, []);
+
+  const startHold = useCallback(() => {
     if (!isItem || isMe) return;
-    holdTimerRef.current = setTimeout(()=>{ setHolding(false); onWearItem&&onWearItem(msg.itemId,msg.itemSlot); }, 600);
     setHolding(true);
-  };
-  const cancelHold = () => { clearTimeout(holdTimerRef.current); setHolding(false); };
+    startTimeRef.current = Date.now();
+
+    const tick = () => {
+      const elapsed = Date.now() - startTimeRef.current;
+      const pct = Math.min((elapsed / HOLD_MS) * 100, 100);
+      setHoldPct(pct);
+      if (pct < 100) {
+        animFrameRef.current = requestAnimationFrame(tick);
+      }
+    };
+    animFrameRef.current = requestAnimationFrame(tick);
+
+    holdTimerRef.current = setTimeout(() => {
+      cancelAnimationFrame(animFrameRef.current);
+      setHolding(false);
+      setHoldPct(0);
+      startTimeRef.current = null;
+      onWearItem && onWearItem(msg.itemId, msg.itemSlot);
+    }, HOLD_MS);
+  }, [isItem, isMe, msg.itemId, msg.itemSlot, onWearItem]);
+
+  useEffect(() => () => {
+    clearTimeout(holdTimerRef.current);
+    cancelAnimationFrame(animFrameRef.current);
+  }, []);
 
   if (isSystem) return (
     <div style={{ textAlign:'center', padding:'4px 0' }}>
@@ -315,17 +366,62 @@ function ChatMessage({ msg, myUid, onWearItem }) {
 
   if (isItem) {
     const thumb = msg.itemSlug ? getThumbnailUrl(msg.itemSlug) : null;
+    /* SVG ring: r=16 → circumference ≈ 100.5 ≈ 100 */
+    const R = 16;
+    const C = 2 * Math.PI * R;
     return (
       <div style={{ display:'flex', flexDirection:'column', alignItems:isMe?'flex-end':'flex-start', gap:2 }}>
         <p style={{ fontSize:9, color:'#334155', paddingLeft:isMe?0:4, paddingRight:isMe?4:0 }}>
           {!isMe&&`${msg.displayName} · `}{timeAgo(msg.createdAt)}
         </p>
-        <div onPointerDown={startHold} onPointerUp={cancelHold} onPointerLeave={cancelHold}
-          style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 12px', borderRadius:isMe?'14px 14px 4px 14px':'14px 14px 14px 4px', background:isMe?'rgba(124,58,237,0.2)':'rgba(255,255,255,0.05)', border:`1px solid ${holding?'#7c3aed':(isMe?'rgba(124,58,237,0.35)':'rgba(255,255,255,0.08)')}`, cursor:isMe?'default':'pointer', transition:'border-color 0.15s, transform 0.1s', transform:holding?'scale(0.97)':'scale(1)', userSelect:'none', WebkitUserSelect:'none' }}>
-          {thumb ? <img src={thumb} alt="" style={{ width:40, height:40, objectFit:'contain', borderRadius:8 }} /> : <div style={{ width:40, height:40, borderRadius:8, background:'rgba(124,58,237,0.2)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:18 }}>🎭</div>}
+        <div
+          onPointerDown={startHold}
+          onPointerUp={cancelHold}
+          onPointerLeave={cancelHold}
+          onPointerCancel={cancelHold}
+          style={{
+            display:'flex', alignItems:'center', gap:8,
+            padding:'8px 12px',
+            borderRadius:isMe?'14px 14px 4px 14px':'14px 14px 14px 4px',
+            background:isMe?'rgba(124,58,237,0.2)':'rgba(255,255,255,0.05)',
+            border:`1px solid ${holding?'#a78bfa':(isMe?'rgba(124,58,237,0.35)':'rgba(255,255,255,0.08)')}`,
+            cursor:isMe?'default':'pointer',
+            transition:'border-color 0.15s',
+            animation: holding ? `holdPulse 0.6s ease infinite` : 'none',
+            userSelect:'none', WebkitUserSelect:'none',
+            position:'relative',
+          }}
+        >
+          {/* ring overlay */}
+          {holding && !isMe && (
+            <svg
+              width={36} height={36}
+              viewBox="0 0 36 36"
+              style={{ position:'absolute', top:'50%', left:'50%', transform:'translate(-50%,-50%)', pointerEvents:'none', zIndex:10 }}
+            >
+              <circle cx={18} cy={18} r={R} fill="none" stroke="rgba(124,58,237,0.2)" strokeWidth={3}/>
+              <circle
+                cx={18} cy={18} r={R} fill="none"
+                stroke="#a78bfa" strokeWidth={3}
+                strokeDasharray={C}
+                strokeDashoffset={C - (holdPct / 100) * C}
+                strokeLinecap="round"
+                transform="rotate(-90 18 18)"
+                style={{ transition:'stroke-dashoffset 0.05s linear' }}
+              />
+            </svg>
+          )}
+          {thumb
+            ? <img src={thumb} alt="" style={{ width:40, height:40, objectFit:'contain', borderRadius:8 }} />
+            : <div style={{ width:40, height:40, borderRadius:8, background:'rgba(124,58,237,0.2)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:18 }}>🎭</div>
+          }
           <div>
             <p style={{ fontSize:11, fontWeight:700, color:'#e2e8f0', marginBottom:2 }}>{msg.itemSlug||msg.itemId}</p>
-            {!isMe && <p style={{ fontSize:9, color:'#7c3aed' }}>Giymek için dokunun</p>}
+            {!isMe && (
+              <p style={{ fontSize:9, color: holding ? '#a78bfa' : '#7c3aed' }}>
+                {holding ? `Giyiliyor… ${Math.round(holdPct)}%` : '4 sn basılı tutun'}
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -412,7 +508,8 @@ function ChatTab({ roomId, myUid, myName, onWearItem }) {
   );
 }
 
-function SwipeableTabs({ tab, setTab, children }) {
+/* ─── Swipe SADECE item grid alanında — filtre barının altında ─── */
+function ItemAreaWithSwipe({ onSwipeLeft, children }) {
   const startXRef = useRef(null);
   const startYRef = useRef(null);
 
@@ -424,16 +521,19 @@ function SwipeableTabs({ tab, setTab, children }) {
     if (startXRef.current === null) return;
     const dx = e.changedTouches[0].clientX - startXRef.current;
     const dy = e.changedTouches[0].clientY - startYRef.current;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      if (dx < 0 && tab === 'items') setTab('chat');
-      if (dx > 0 && tab === 'chat') setTab('items');
+    // Yalnızca belirgin yatay swipe (dikey değil) ve sola → sohbet
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+      if (dx < 0) onSwipeLeft();
     }
     startXRef.current = null;
   };
 
   return (
-    <div style={{ flex:1, overflow:'hidden', display:'flex', flexDirection:'column', minHeight:0 }}
-      onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div
+      style={{ flex:1, overflow:'hidden', display:'flex', flexDirection:'column', minHeight:0 }}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+    >
       {children}
     </div>
   );
@@ -454,7 +554,6 @@ function MessageBubble({ message, senderName }) {
   const isItem = current.type === 'item';
   return (
     <div style={{ position:'absolute', bottom:8, left:'50%', transform:'translateX(-50%)', zIndex:8000, padding:isItem?'8px 12px':'10px 14px', borderRadius:14, background:'rgba(15,15,28,0.96)', border:'1px solid rgba(124,58,237,0.45)', fontSize:12, color:'#e2e8f0', lineHeight:1.5, wordBreak:'break-word', boxShadow:'0 6px 28px rgba(0,0,0,0.6)', maxWidth:220, textAlign:'center', pointerEvents:'none', animation:'bubbleIn 0.2s ease', display:'flex', alignItems:'center', gap:8 }}>
-      <style>{`@keyframes bubbleIn{from{opacity:0;transform:translateX(-50%) translateY(8px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}`}</style>
       {isItem && current.itemSlug && <img src={getThumbnailUrl(current.itemSlug)} alt="" style={{ width:28, height:28, objectFit:'contain', borderRadius:6, flexShrink:0 }} />}
       <div>
         {senderName && <p style={{ fontSize:9, color:'#a78bfa', fontWeight:700, marginBottom:2 }}>{senderName}</p>}
@@ -562,6 +661,18 @@ export default function Room() {
   const equippedInitRef = useRef(false);
   const [myEquipped, setMyEquipped] = useState(()=>({...DEFAULT_EQUIPPED,...(userDoc?.equippedItems||{})}));
   const [otherEquipped, setOtherEquipped] = useState({...DEFAULT_EQUIPPED});
+
+  /* ─── Gardrop: gerçek zamanlı userDoc senkronu ─── */
+  const [liveWardrobes, setLiveWardrobes] = useState([]);
+  useEffect(() => {
+    if (!user?.uid) return;
+    const unsub = onSnapshot(doc(db, 'users', user.uid), snap => {
+      if (snap.exists()) {
+        setLiveWardrobes(snap.data().wardrobes || []);
+      }
+    });
+    return unsub;
+  }, [user?.uid]);
 
   useEffect(()=>{
     if (equippedInitRef.current) return;
@@ -702,14 +813,21 @@ export default function Room() {
 
   const handleMyEquippedChange = useCallback(eq=>{ setMyEquipped(eq); writeMyEquipped(eq); }, [writeMyEquipped]);
 
-  const handleAddToWardrobe = useCallback(async (slotIndex, equipped)=>{
-    if (!userDoc||!user) return;
-    const wardrobes = userDoc.wardrobes||[];
-    if (slotIndex===null||slotIndex>=wardrobes.length) return;
-    const updated = wardrobes.map((w,i)=>i===slotIndex?{...w,equippedItems:{...equipped}}:w);
-    try { await updateDoc(doc(db,'users',user.uid), {wardrobes:updated}); showToast('Gardroba kaydedildi! 👗'); }
-    catch { showToast('Kayıt hatası', false); }
-  }, [userDoc, user, showToast]);
+  /* ─── Gardroba ekle: liveWardrobes kullanır, anında sync ─── */
+  const handleAddToWardrobe = useCallback(async (slotIndex, equipped) => {
+    if (!user) return;
+    const wardrobes = liveWardrobes;
+    if (slotIndex === null || slotIndex >= wardrobes.length) return;
+    const updated = wardrobes.map((w, i) =>
+      i === slotIndex ? { ...w, equippedItems: { ...equipped } } : w
+    );
+    try {
+      await updateDoc(doc(db, 'users', user.uid), { wardrobes: updated });
+      showToast('Gardroba kaydedildi! 👗');
+    } catch {
+      showToast('Kayıt hatası', false);
+    }
+  }, [user, liveWardrobes, showToast]);
 
   const handleWearItemFromChat = useCallback((itemId, itemSlot)=>{
     if (!itemId||!itemSlot) return;
@@ -786,6 +904,7 @@ export default function Room() {
     setActiveRoomId(null); setRoomData(null); setView(VIEWS.HOME);
   }, [activeRoomId, user?.uid, myName, setView, VIEWS]);
 
+  /* ─── Oda listesi ekranı ─── */
   if (!inRoom||!activeRoomId) {
     return (
       <div style={{ minHeight:'100dvh', background:'#030712', display:'flex', flexDirection:'column', color:'#e2e8f0' }}>
@@ -845,7 +964,6 @@ export default function Room() {
   const smallEq  = focusedSide==='me' ? otherEq : myEq;
   const smallName = focusedSide==='me' ? (isOwner?partName:ownerName) : (isOwner?ownerName:partName);
   const amIOwner = !!roomData && roomData.ownerId === user?.uid;
-  const wardrobes = userDoc?.wardrobes || [];
 
   const ownerMsg = lastMsgBubbles.owner;
   const partMsg = lastMsgBubbles.participant;
@@ -863,9 +981,12 @@ export default function Room() {
 
   return (
     <div style={{ height:'100dvh', display:'flex', flexDirection:'column', background:'#07070f', overflow:'hidden' }}>
+      {/* Global CSS */}
+      <style>{HOLD_STYLE}</style>
+
       {toast && <Toast {...toast} />}
       {outfitSetsOpen && <OutfitSetsModal onClose={()=>setOutfitSetsOpen(false)} typeGroups={typeGroups} onApply={eq=>{ const next={...myEquipped,...eq}; setMyEquipped(next); writeMyEquipped(next); }} />}
-      {addToWardrobeOpen && <AddToWardrobeModal onClose={()=>setAddToWardrobeOpen(false)} currentEquipped={myEquipped} wardrobes={wardrobes} onAdd={handleAddToWardrobe} />}
+      {addToWardrobeOpen && <AddToWardrobeModal onClose={()=>setAddToWardrobeOpen(false)} currentEquipped={myEquipped} wardrobes={liveWardrobes} onAdd={handleAddToWardrobe} />}
 
       {/* Avatar alanı */}
       <div style={{ flexShrink:0, height:196, background:'#0a0a14', position:'relative', overflow:'hidden' }}>
@@ -907,8 +1028,10 @@ export default function Room() {
         ))}
       </div>
 
-      {/* Tab içerik - swipeable */}
-      <SwipeableTabs tab={tab} setTab={t=>{ setTabAndRef(t); if(t==='chat')setUnreadChat(0); }}>
+      {/* ── Tab içerikleri — swipe YALNIZCA items tabındaki grid alanında ── */}
+      <div style={{ flex:1, overflow:'hidden', display:'flex', flexDirection:'column', minHeight:0 }}>
+
+        {/* ITEMS TAB */}
         {tab==='items' && !itemsReady && (
           <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', gap:10, color:'#334155' }}>
             <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
@@ -928,53 +1051,60 @@ export default function Room() {
               isFav={isFav} toggleFav={toggleFav} getFavIds={getFavIds}
               roomMode={true}
               onOutfitSetsOpen={()=>setOutfitSetsOpen(true)}
+              /* swipe callback: sola kaydırınca sohbet açılır */
+              onSwipeLeftToChat={()=>{ setTabAndRef('chat'); setUnreadChat(0); }}
             />
           </div>
         )}
 
+        {/* WARDROBE TAB */}
         {tab==='wardrobe' && (
           <div style={{ flex:1, overflowY:'auto', padding:'12px 14px' }}>
             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12 }}>
               <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0' }}>👗 Gardroplarım</p>
               <button onClick={()=>setAddToWardrobeOpen(true)} style={{ padding:'6px 14px', borderRadius:10, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>+ Şimdi Ekle</button>
             </div>
-            {wardrobes.length===0 ? (
+            {liveWardrobes.length===0 ? (
               <div style={{ textAlign:'center', padding:'40px 0', opacity:0.4 }}>
                 <span style={{ fontSize:36 }}>👗</span>
                 <p style={{ fontSize:12, color:'#475569', marginTop:10 }}>Henüz gardrop yok</p>
               </div>
-            ) : wardrobes.map((w,i)=>(
+            ) : liveWardrobes.map((w,i)=>(
               <div key={w.id} style={{ marginBottom:10, padding:'14px 16px', borderRadius:16, background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)', display:'flex', alignItems:'center', gap:12 }}>
                 <div style={{ width:48, height:48, borderRadius:12, background:'rgba(124,58,237,0.12)', border:'1px solid rgba(124,58,237,0.2)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:22, flexShrink:0 }}>👗</div>
                 <div style={{ flex:1, minWidth:0 }}>
                   <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{w.name||`Gardrop ${i+1}`}</p>
                   <p style={{ fontSize:10, color:'#475569' }}>{w.tags?.length?w.tags.join(', '):'Etiketsiz'}</p>
                 </div>
-                <button onClick={()=>{ const next={...myEquipped,...(w.equippedItems||{})}; setMyEquipped(next); writeMyEquipped(next); showToast(`${w.name||'Gardrop'} giyildi!`); }}
-                  style={{ padding:'7px 14px', borderRadius:10, border:'none', background:'rgba(124,58,237,0.2)', color:'#a78bfa', fontSize:11, fontWeight:700, cursor:'pointer' }}>Giy</button>
+                <button
+                  onClick={()=>{
+                    const next={...myEquipped,...(w.equippedItems||{})};
+                    setMyEquipped(next);
+                    writeMyEquipped(next);
+                    showToast(`${w.name||'Gardrop'} giyildi!`);
+                  }}
+                  style={{ padding:'7px 14px', borderRadius:10, border:'none', background:'rgba(124,58,237,0.2)', color:'#a78bfa', fontSize:11, fontWeight:700, cursor:'pointer' }}>
+                  Giy
+                </button>
               </div>
             ))}
           </div>
         )}
 
+        {/* CHAT TAB */}
         {tab==='chat' && (
           <ChatTab roomId={activeRoomId} myUid={user?.uid} myName={myName} onWearItem={handleWearItemFromChat} />
         )}
 
+        {/* RADIO TAB */}
         {tab==='radio' && <RadioComingSoon />}
 
+        {/* ROOM ADMIN TAB */}
         {tab==='roomadmin' && amIOwner && (
           <RoomAdminTab roomId={activeRoomId} roomData={roomData} myUid={user?.uid} myName={myName} onClose={leaveRoom} />
         )}
-      </SwipeableTabs>
-
-      {(tab==='items'||tab==='chat') && (
-        <div style={{ position:'fixed', bottom:74, right:10, zIndex:100, pointerEvents:'none' }}>
-          <div style={{ background:'rgba(124,58,237,0.12)', border:'1px solid rgba(124,58,237,0.22)', borderRadius:20, padding:'3px 9px', fontSize:9, color:'#a78bfa', fontWeight:600 }}>
-            {tab==='items'?'← sohbet':'item →'}
-          </div>
-        </div>
-      )}
+      </div>
+      {/* ── swipe hint kaldırıldı ── */}
     </div>
   );
 }

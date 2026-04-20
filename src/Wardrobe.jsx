@@ -123,9 +123,6 @@ function Modal({ open, onClose, title, children, width = 460 }) {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Filtre sabitleri (test_filtre.py mantığıyla)
-// ─────────────────────────────────────────────────────────────
 const EVENT_OPTIONS = [
   { value:'ALL',          label:'Tümü',         icon:'🔍' },
   { value:'BATTLE_PASS',  label:'Battle Pass',   icon:'⚔️' },
@@ -160,9 +157,6 @@ const DEFAULT_FILTERS = {
   sort: 'RARITY_DESC', onlyFavs: false,
 };
 
-// ─────────────────────────────────────────────────────────────
-// Gelişmiş Filtre Modalı
-// ─────────────────────────────────────────────────────────────
 function FilterModal({ open, onClose, filters, setFilters, totalCount, filteredCount }) {
   const [local, setLocal] = useState(filters);
   useEffect(() => { if (open) setLocal(filters); }, [open]);
@@ -225,93 +219,51 @@ function FilterModal({ open, onClose, filters, setFilters, totalCount, filteredC
 
   return (
     <Modal open={open} onClose={onClose} title={`🔍 Filtrele & Sırala${activeCount > 0 ? ` · ${activeCount} aktif` : ''}`} width={500}>
-
-      {/* Favori Toggle */}
       <div style={{ marginBottom:14 }}>
-        <Toggle
-          checked={local.onlyFavs}
-          onChange={v => setLocal(p => ({ ...p, onlyFavs:v }))}
-          label="Sadece Favoriler"
-          icon="⭐"
-          accentColor="#f59e0b"
-        />
+        <Toggle checked={local.onlyFavs} onChange={v => setLocal(p => ({ ...p, onlyFavs:v }))} label="Sadece Favoriler" icon="⭐" accentColor="#f59e0b" />
       </div>
-
-      {/* Arama */}
       <Section label="Arama">
         <div style={{ position:'relative', width:'100%' }}>
           <span style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)', fontSize:13, opacity:0.4 }}>🔎</span>
-          <input
-            value={local.search}
-            onChange={e => setLocal(p => ({ ...p, search: e.target.value }))}
-            placeholder="ID, slug veya isim ile ara…"
-            style={{ width:'100%', background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.12)', borderRadius:10, padding:'9px 13px 9px 34px', fontSize:13, color:'#e2e8f0', outline:'none', boxSizing:'border-box' }}
-          />
+          <input value={local.search} onChange={e => setLocal(p => ({ ...p, search: e.target.value }))} placeholder="ID, slug veya isim ile ara…"
+            style={{ width:'100%', background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.12)', borderRadius:10, padding:'9px 13px 9px 34px', fontSize:13, color:'#e2e8f0', outline:'none', boxSizing:'border-box' }} />
           {local.search && (
             <button onClick={() => setLocal(p => ({ ...p, search:'' }))}
               style={{ position:'absolute', right:10, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', color:'#475569', cursor:'pointer', fontSize:14, padding:0 }}>✕</button>
           )}
         </div>
       </Section>
-
       <Divider />
-
-      {/* Nadirlik */}
       <Section label="Nadirlik">
-        {[
-          ['ALL','Tümü',null],
-          ['COMMON','Common','#64748b'],
-          ['RARE','Rare','#3b82f6'],
-          ['EPIC','Epic','#a855f7'],
-          ['LEGENDARY','Legendary','#f59e0b'],
-        ].map(([v,l,col]) => (
+        {[['ALL','Tümü',null],['COMMON','Common','#64748b'],['RARE','Rare','#3b82f6'],['EPIC','Epic','#a855f7'],['LEGENDARY','Legendary','#f59e0b']].map(([v,l,col]) => (
           <Chip key={v} value={v} current={local.rarity} onChange={r => setLocal(p => ({ ...p, rarity:r }))} label={l} color={col} />
         ))}
       </Section>
-
-      {/* Kaynak / Event */}
       <Section label="Kaynak">
         {EVENT_OPTIONS.map(({ value, label, icon }) => (
-          <Chip key={value} value={value} current={local.event}
-            onChange={v => setLocal(p => ({ ...p, event:v }))} label={label} icon={icon} />
+          <Chip key={value} value={value} current={local.event} onChange={v => setLocal(p => ({ ...p, event:v }))} label={label} icon={icon} />
         ))}
       </Section>
-
-      {/* Fiyat Tipi */}
       <Section label="Fiyat Tipi">
         {COST_OPTIONS.map(({ value, label }) => (
-          <Chip key={value} value={value} current={local.cost}
-            onChange={v => setLocal(p => ({ ...p, cost:v }))} label={label} />
+          <Chip key={value} value={value} current={local.cost} onChange={v => setLocal(p => ({ ...p, cost:v }))} label={label} />
         ))}
       </Section>
-
       <Divider />
-
-      {/* Cinsiyet */}
       <Section label="Cinsiyet">
         {[['ALL','Tümü 🌐'],['MALE','Erkek 👨'],['FEMALE','Kadın 👩'],['NONE','Nötr ⚪']].map(([v,l]) => (
           <Chip key={v} value={v} current={local.gender} onChange={g => setLocal(p => ({ ...p, gender:g }))} label={l} />
         ))}
       </Section>
-
       <Divider />
-
-      {/* Sıralama */}
       <Section label="Sıralama">
         {SORT_OPTIONS.map(({ value, label, icon }) => (
-          <Chip key={value} value={value} current={local.sort}
-            onChange={s => setLocal(p => ({ ...p, sort:s }))} label={label} icon={icon} />
+          <Chip key={value} value={value} current={local.sort} onChange={s => setLocal(p => ({ ...p, sort:s }))} label={label} icon={icon} />
         ))}
       </Section>
-
-      {/* Butonlar */}
       <div style={{ display:'flex', gap:8, marginTop:6 }}>
-        <button onClick={resetF} style={{ flex:1, padding:'11px 0', borderRadius:12, border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.04)', color:'#64748b', fontSize:12, fontWeight:600, cursor:'pointer' }}>
-          ↺ Sıfırla
-        </button>
-        <button onClick={apply} style={{ flex:2.5, padding:'11px 0', borderRadius:12, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer', boxShadow:'0 4px 14px rgba(124,58,237,0.4)' }}>
-          Uygula · {filteredCount.toLocaleString()} sonuç
-        </button>
+        <button onClick={resetF} style={{ flex:1, padding:'11px 0', borderRadius:12, border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.04)', color:'#64748b', fontSize:12, fontWeight:600, cursor:'pointer' }}>↺ Sıfırla</button>
+        <button onClick={apply} style={{ flex:2.5, padding:'11px 0', borderRadius:12, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer', boxShadow:'0 4px 14px rgba(124,58,237,0.4)' }}>Uygula · {filteredCount.toLocaleString()} sonuç</button>
       </div>
     </Modal>
   );
@@ -457,34 +409,22 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
 
   const processed = useMemo(() => {
     let list = [...items];
-
-    // Favori filtresi
     if (filters.onlyFavs && favIds.length > 0) list = list.filter(x => favIds.includes(x.id));
-
-    // Nadirlik
     if (filters.rarity !== 'ALL') list = list.filter(x => x.rarity === filters.rarity);
-
-    // Cinsiyet
     if (filters.gender !== 'ALL') {
       if (filters.gender === 'NONE') list = list.filter(x => !x.gender);
       else list = list.filter(x => x.gender === filters.gender || !x.gender);
     }
-
-    // Kaynak / Event
     if (filters.event !== 'ALL') {
       if (filters.event === 'NONE') list = list.filter(x => !x.event);
       else list = list.filter(x => (x.event || '').toUpperCase() === filters.event);
     }
-
-    // Fiyat tipi
     if (filters.cost !== 'ALL') {
       if (filters.cost === 'FREE')  list = list.filter(x => !x.costInGold && !x.costInGems && !x.costInRoses);
       if (filters.cost === 'GOLD')  list = list.filter(x => (x.costInGold  || 0) > 0);
       if (filters.cost === 'GEMS')  list = list.filter(x => (x.costInGems  || 0) > 0);
       if (filters.cost === 'ROSES') list = list.filter(x => (x.costInRoses || 0) > 0);
     }
-
-    // Arama: ID, slug veya item name
     if (filters.search) {
       const q = filters.search.toLowerCase();
       list = list.filter(x =>
@@ -493,27 +433,16 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
         (x.name || '').toLowerCase().includes(q)
       );
     }
-
-    // Sıralama
     if (filters.sort === 'RARITY_DESC') list.sort((a,b) => (RARITY_ORDER[b.rarity]||0) - (RARITY_ORDER[a.rarity]||0));
     else if (filters.sort === 'RARITY_ASC')  list.sort((a,b) => (RARITY_ORDER[a.rarity]||0) - (RARITY_ORDER[b.rarity]||0));
     else if (filters.sort === 'COST_DESC') {
-      list.sort((a,b) => {
-        const va = (a.costInGold||0) + (a.costInGems||0)*10 + (a.costInRoses||0)*5;
-        const vb = (b.costInGold||0) + (b.costInGems||0)*10 + (b.costInRoses||0)*5;
-        return vb - va;
-      });
+      list.sort((a,b) => { const va=(a.costInGold||0)+(a.costInGems||0)*10+(a.costInRoses||0)*5; const vb=(b.costInGold||0)+(b.costInGems||0)*10+(b.costInRoses||0)*5; return vb-va; });
     }
     else if (filters.sort === 'COST_ASC') {
-      list.sort((a,b) => {
-        const va = (a.costInGold||0) + (a.costInGems||0)*10 + (a.costInRoses||0)*5;
-        const vb = (b.costInGold||0) + (b.costInGems||0)*10 + (b.costInRoses||0)*5;
-        return va - vb;
-      });
+      list.sort((a,b) => { const va=(a.costInGold||0)+(a.costInGems||0)*10+(a.costInRoses||0)*5; const vb=(b.costInGold||0)+(b.costInGems||0)*10+(b.costInRoses||0)*5; return va-vb; });
     }
     else if (filters.sort === 'NAME_ASC') list.sort((a,b) => (slugFromImageUrl(a.imageUrl)||a.id).localeCompare(slugFromImageUrl(b.imageUrl)||b.id));
     else if (filters.sort === 'ID_ASC')   list.sort((a,b) => a.id.localeCompare(b.id));
-
     return list;
   }, [items, filters, favIds]);
 
@@ -549,18 +478,14 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
 
   return (
     <div style={{ display:'flex', flexDirection:'column', height:'100%', minHeight:0, position:'relative' }}>
+      {/* Filtre bar */}
       <div style={{ display:'flex', alignItems:'center', gap:5, padding:'5px 8px', borderBottom:'1px solid rgba(255,255,255,0.05)', flexShrink:0 }}>
         <button onClick={() => setFilterOpen(true)} style={{ display:'flex', alignItems:'center', gap:5, padding:'5px 11px', borderRadius:8, fontSize:11, fontWeight:600, border:`1.5px solid ${hasFilter?'#7c3aed':'rgba(255,255,255,0.09)'}`, background:hasFilter?'rgba(124,58,237,0.15)':'rgba(255,255,255,0.04)', color:hasFilter?'#a78bfa':'#64748b', cursor:'pointer', flexShrink:0 }}>
           🔍 {hasFilter && !filters.search ? (filters.onlyFavs ? '⭐' : '●') : 'Filtre'}
         </button>
         <div style={{ flex:1, position:'relative', minWidth:0 }}>
-          <input
-            ref={searchRef}
-            value={filters.search}
-            onChange={handleSearchChange}
-            placeholder="Ara…"
-            style={{ width:'100%', background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:7, padding:'5px 24px 5px 8px', fontSize:12, color:'#e2e8f0', outline:'none', boxSizing:'border-box' }}
-          />
+          <input ref={searchRef} value={filters.search} onChange={handleSearchChange} placeholder="Ara…"
+            style={{ width:'100%', background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:7, padding:'5px 24px 5px 8px', fontSize:12, color:'#e2e8f0', outline:'none', boxSizing:'border-box' }} />
           {filters.search && (
             <button onClick={clearSearch} style={{ position:'absolute', right:5, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', color:'#475569', cursor:'pointer', fontSize:12, padding:0, lineHeight:1 }}>✕</button>
           )}
@@ -572,16 +497,14 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
           </button>
         )}
         {showScrollTop && (
-          <button onClick={scrollToTop}
-            style={{ padding:'5px 9px', borderRadius:8, fontSize:12, fontWeight:700, border:'1.5px solid rgba(255,255,255,0.09)', background:'rgba(255,255,255,0.04)', color:'#64748b', cursor:'pointer', flexShrink:0 }}>
-            ↑
-          </button>
+          <button onClick={scrollToTop} style={{ padding:'5px 9px', borderRadius:8, fontSize:12, fontWeight:700, border:'1.5px solid rgba(255,255,255,0.09)', background:'rgba(255,255,255,0.04)', color:'#64748b', cursor:'pointer', flexShrink:0 }}>↑</button>
         )}
         <span style={{ fontSize:10, color:'#334155', flexShrink:0 }}>{processed.length.toLocaleString()}</span>
         {canRemove && (
           <button onClick={onRemove} style={{ padding:'5px 10px', borderRadius:8, fontSize:11, fontWeight:600, border:'1px solid rgba(239,68,68,0.3)', background:'rgba(239,68,68,0.08)', color:'#f87171', cursor:'pointer', flexShrink:0 }}>✕</button>
         )}
       </div>
+      {/* Grid scroll alanı — swipe buraya ekleniyor (Room.jsx'ten geçen wrapper ile) */}
       <div ref={scrollRef} onScroll={handleScroll} style={{ flex:1, overflowY:'auto', padding:'6px 8px 12px' }}>
         <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:6 }}>
           {processed.slice(0, visible).map(item => (
@@ -649,14 +572,8 @@ function DetailPanel({ item, onRemove, canRemove }) {
 function PresetsPanel({ setEquipped, typeGroups }) {
   const [randomOpen, setRandomOpen] = useState(false);
   const PRESET_SETS = [
-    {
-      id:'default', label:'Varsayılan', emoji:'⭐', desc:'SWLCET default skin',
-      equipped:{ skinColor:1, bodyPaintSlug:'skin-1', avatarClothesBodyId:'upd', avatarEyesId:'tHC', avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:'yn6', badgeId:null },
-    },
-    {
-      id:'naked', label:'Sadece Deri', emoji:'🟤', desc:'Tüm itemler temizlenir',
-      equipped:{ skinColor:2, bodyPaintSlug:'skin-2', avatarClothesBodyId:null, avatarEyesId:null, avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:null, badgeId:null },
-    },
+    { id:'default', label:'Varsayılan', emoji:'⭐', desc:'SWLCET default skin', equipped:{ skinColor:1, bodyPaintSlug:'skin-1', avatarClothesBodyId:'upd', avatarEyesId:'tHC', avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:'yn6', badgeId:null } },
+    { id:'naked', label:'Sadece Deri', emoji:'🟤', desc:'Tüm itemler temizlenir', equipped:{ skinColor:2, bodyPaintSlug:'skin-2', avatarClothesBodyId:null, avatarEyesId:null, avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:null, badgeId:null } },
   ];
   return (
     <div style={{ flex:1, overflowY:'auto', padding:14, display:'flex', flexDirection:'column', gap:10 }}>
@@ -778,9 +695,38 @@ function SlotButton({ active, onClick, title, variant='normal', children }) {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Gardrop Listesi (ana ekran)
-// ─────────────────────────────────────────────────────────────
+/* ─── Swipe wrapper: SADECE item grid alanı için ─── */
+function SwipeToChat({ onSwipeLeft, children }) {
+  const startXRef = useRef(null);
+  const startYRef = useRef(null);
+
+  const onTouchStart = useCallback(e => {
+    startXRef.current = e.touches[0].clientX;
+    startYRef.current = e.touches[0].clientY;
+  }, []);
+
+  const onTouchEnd = useCallback(e => {
+    if (startXRef.current === null) return;
+    const dx = e.changedTouches[0].clientX - startXRef.current;
+    const dy = e.changedTouches[0].clientY - startYRef.current;
+    // Yalnızca belirgin yatay sol swipe, dikey scroll ile karışmaması için ratio 1.8
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8 && dx < 0) {
+      onSwipeLeft?.();
+    }
+    startXRef.current = null;
+  }, [onSwipeLeft]);
+
+  return (
+    <div
+      style={{ flex:1, overflow:'hidden', display:'flex', flexDirection:'column', minHeight:0 }}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+    >
+      {children}
+    </div>
+  );
+}
+
 function WardrobeList({ wardrobes, slots, slugMap, onSelect, onAdd, onDelete, onMove, onEdit, onExpand, userCoins, busy, SLOT_EXPAND_COST = 150 }) {
   return (
     <div style={{ height:'100dvh', display:'flex', flexDirection:'column', background:'#07070f', color:'#e2e8f0' }}>
@@ -795,16 +741,12 @@ function WardrobeList({ wardrobes, slots, slugMap, onSelect, onAdd, onDelete, on
           ＋ Yeni
         </button>
       </div>
-
       <div style={{ flex:1, overflowY:'auto', padding:'12px 16px' }}>
         {wardrobes.length === 0 ? (
           <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:16, paddingTop:60 }}>
             <span style={{ fontSize:56, opacity:0.2 }}>👗</span>
             <p style={{ fontSize:14, color:'#334155', textAlign:'center' }}>Henüz gardrop yok.<br/>Yeni ekleyerek başla.</p>
-            <button onClick={onAdd}
-              style={{ padding:'11px 28px', borderRadius:14, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer' }}>
-              ＋ İlk Gardrobu Ekle
-            </button>
+            <button onClick={onAdd} style={{ padding:'11px 28px', borderRadius:14, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer' }}>＋ İlk Gardrobu Ekle</button>
           </div>
         ) : (
           <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
@@ -819,9 +761,7 @@ function WardrobeList({ wardrobes, slots, slugMap, onSelect, onAdd, onDelete, on
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ display:'flex', alignItems:'center', gap:6, marginBottom:3 }}>
                     {idx === 0 && <span style={{ fontSize:9, fontWeight:800, padding:'2px 7px', borderRadius:20, background:'rgba(124,58,237,0.2)', border:'1px solid rgba(124,58,237,0.4)', color:'#a78bfa' }}>AKTİF</span>}
-                    <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                      {w.name || `Gardrop ${idx + 1}`}
-                    </p>
+                    <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{w.name || `Gardrop ${idx + 1}`}</p>
                   </div>
                   {(w.tags||[]).length > 0 && (
                     <div style={{ display:'flex', gap:4, flexWrap:'wrap' }}>
@@ -832,22 +772,17 @@ function WardrobeList({ wardrobes, slots, slugMap, onSelect, onAdd, onDelete, on
                   )}
                 </div>
                 <div style={{ display:'flex', flexDirection:'column', gap:3, flexShrink:0 }} onClick={e => e.stopPropagation()}>
-                  <button onClick={() => onMove(idx, -1)} disabled={idx===0}
-                    style={{ width:26, height:26, borderRadius:7, border:'1px solid rgba(255,255,255,0.08)', background:'rgba(255,255,255,0.04)', color:idx===0?'#1e293b':'#94a3b8', fontSize:11, cursor:idx===0?'default':'pointer' }}>▲</button>
-                  <button onClick={() => onMove(idx, 1)} disabled={idx===wardrobes.length-1}
-                    style={{ width:26, height:26, borderRadius:7, border:'1px solid rgba(255,255,255,0.08)', background:'rgba(255,255,255,0.04)', color:idx===wardrobes.length-1?'#1e293b':'#94a3b8', fontSize:11, cursor:idx===wardrobes.length-1?'default':'pointer' }}>▼</button>
+                  <button onClick={() => onMove(idx, -1)} disabled={idx===0} style={{ width:26, height:26, borderRadius:7, border:'1px solid rgba(255,255,255,0.08)', background:'rgba(255,255,255,0.04)', color:idx===0?'#1e293b':'#94a3b8', fontSize:11, cursor:idx===0?'default':'pointer' }}>▲</button>
+                  <button onClick={() => onMove(idx, 1)} disabled={idx===wardrobes.length-1} style={{ width:26, height:26, borderRadius:7, border:'1px solid rgba(255,255,255,0.08)', background:'rgba(255,255,255,0.04)', color:idx===wardrobes.length-1?'#1e293b':'#94a3b8', fontSize:11, cursor:idx===wardrobes.length-1?'default':'pointer' }}>▼</button>
                 </div>
                 <div style={{ display:'flex', flexDirection:'column', gap:3, flexShrink:0 }} onClick={e => e.stopPropagation()}>
-                  <button onClick={() => onEdit(w)}
-                    style={{ width:30, height:30, borderRadius:'50%', background:'rgba(255,255,255,0.06)', border:'1px solid rgba(255,255,255,0.1)', color:'#94a3b8', fontSize:13, cursor:'pointer' }}>✏️</button>
-                  <button onClick={() => onDelete(w.id)}
-                    style={{ width:30, height:30, borderRadius:'50%', background:'rgba(239,68,68,0.06)', border:'1px solid rgba(239,68,68,0.2)', color:'#f87171', fontSize:13, cursor:'pointer' }}>🗑</button>
+                  <button onClick={() => onEdit(w)} style={{ width:30, height:30, borderRadius:'50%', background:'rgba(255,255,255,0.06)', border:'1px solid rgba(255,255,255,0.1)', color:'#94a3b8', fontSize:13, cursor:'pointer' }}>✏️</button>
+                  <button onClick={() => onDelete(w.id)} style={{ width:30, height:30, borderRadius:'50%', background:'rgba(239,68,68,0.06)', border:'1px solid rgba(239,68,68,0.2)', color:'#f87171', fontSize:13, cursor:'pointer' }}>🗑</button>
                 </div>
               </div>
             ))}
           </div>
         )}
-
         {wardrobes.length >= slots && (
           <div style={{ marginTop:14, padding:'14px 16px', borderRadius:16, background:'rgba(124,58,237,0.06)', border:'1px solid rgba(124,58,237,0.2)', display:'flex', alignItems:'center', gap:12 }}>
             <div style={{ flex:1 }}>
@@ -865,9 +800,6 @@ function WardrobeList({ wardrobes, slots, slugMap, onSelect, onAdd, onDelete, on
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// İsim/Tag düzenleme modalı
-// ─────────────────────────────────────────────────────────────
 function EditNameModal({ open, onClose, wardrobe, onSave, allTags }) {
   const [name,     setName]     = useState('');
   const [tags,     setTags]     = useState([]);
@@ -921,9 +853,7 @@ function EditNameModal({ open, onClose, wardrobe, onSave, allTags }) {
                 <div style={{ display:'flex', flexWrap:'wrap', gap:5 }}>
                   {allTags.filter(t => !tags.includes(t)).slice(0,10).map(t => (
                     <button key={t} onClick={() => tags.length < MAX_TAGS && setTags(p => [...p, t])}
-                      style={{ padding:'4px 10px', borderRadius:20, fontSize:11, border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.03)', color:'#64748b', cursor:'pointer' }}>
-                      + {t}
-                    </button>
+                      style={{ padding:'4px 10px', borderRadius:20, fontSize:11, border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.03)', color:'#64748b', cursor:'pointer' }}>+ {t}</button>
                   ))}
                 </div>
               </div>
@@ -950,9 +880,9 @@ function EditNameModal({ open, onClose, wardrobe, onSave, allTags }) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Editör (tek gardrop için)
+// WardrobeEditor — onSwipeLeftToChat prop eklendi
 // ─────────────────────────────────────────────────────────────
-export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, bpIdMap, typeGroups, backgrounds, itemsVersion, user, isFav, toggleFav, getFavIds, roomMode, onSuggestToOther, otherUid, onEquippedChange, onOutfitSetsOpen }) {
+export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, bpIdMap, typeGroups, backgrounds, itemsVersion, user, isFav, toggleFav, getFavIds, roomMode, onSuggestToOther, otherUid, onEquippedChange, onOutfitSetsOpen, onSwipeLeftToChat }) {
   const [equipped,  setEquippedRaw] = useState({ ...DEFAULT_EQUIPPED, ...wardrobe.equippedItems });
   const [hist,      setHist]        = useState([{ ...DEFAULT_EQUIPPED, ...wardrobe.equippedItems }]);
   const [histIdx,   setHistIdx]     = useState(0);
@@ -984,10 +914,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
     const ni = histIdx + 1; setHistIdx(ni); setEquippedRaw({ ...hist[ni] });
   }, [hist, histIdx]);
 
-  const handleBack = () => {
-    onSave(equipped);
-    onBack();
-  };
+  const handleBack = () => { onSave(equipped); onBack(); };
 
   const isGrave = activeSlot === 'GRAVE';
   const isSkin  = activeSlot === 'SKIN';
@@ -1018,39 +945,33 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
     <div style={{ height: roomMode ? '100%' : '100dvh', display:'flex', flexDirection:'column', overflow:'hidden', background:'#07070f', color:'#e2e8f0', userSelect:'none' }}>
       {/* Avatar alanı — room modunda gizli */}
       {!roomMode && (
-      <div style={{ position:'relative', flex:'0 0 42vh', maxHeight:340, overflow:'hidden', background:'#0d0d1a', flexShrink:0 }}>
-        <div style={{ position:'absolute', inset:0 }}>
-          <div style={{ position:'absolute', inset:0, background:bgColor }} />
-          {bgImageUrl && <img src={bgImageUrl} alt="" onError={() => setBgErr(true)} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }} />}
+        <div style={{ position:'relative', flex:'0 0 42vh', maxHeight:340, overflow:'hidden', background:'#0d0d1a', flexShrink:0 }}>
+          <div style={{ position:'absolute', inset:0 }}>
+            <div style={{ position:'absolute', inset:0, background:bgColor }} />
+            {bgImageUrl && <img src={bgImageUrl} alt="" onError={() => setBgErr(true)} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }} />}
+          </div>
+          <div style={{ position:'absolute', top:10, left:10, display:'flex', gap:5, zIndex:20, alignItems:'center' }}>
+            <button onClick={handleBack} style={{ padding:'5px 12px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.15)', color:'#e2e8f0', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', gap:5 }}>
+              ← Geri {dirty && <span style={{ fontSize:9, color:'#4ade80' }}>●</span>}
+            </button>
+            <button onClick={undo} disabled={histIdx<=0} style={{ padding:'4px 10px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.12)', color:histIdx<=0?'#1e293b':'#94a3b8', fontSize:15, cursor:histIdx<=0?'default':'pointer' }}>↩</button>
+            <button onClick={redo} disabled={histIdx>=hist.length-1} style={{ padding:'4px 10px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.12)', color:histIdx>=hist.length-1?'#1e293b':'#94a3b8', fontSize:15, cursor:histIdx>=hist.length-1?'default':'pointer' }}>↪</button>
+          </div>
+          <div style={{ position:'absolute', top:10, right:10, display:'flex', gap:6, zIndex:20, alignItems:'center' }}>
+            <button onClick={() => { setBgMode(m => m==='night'?'day':'night'); setBgErr(false); }} style={{ width:36, height:36, borderRadius:'50%', background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.15)', fontSize:16, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>
+              {bgMode==='night'?'🌙':'☀️'}
+            </button>
+          </div>
+          <div style={{ position:'absolute', top:10, left:'50%', transform:'translateX(-50%)', zIndex:20 }}>
+            <p style={{ fontSize:11, fontWeight:700, color:'rgba(255,255,255,0.5)', textAlign:'center', whiteSpace:'nowrap' }}>{wardrobe.name || `Gardrop`}</p>
+          </div>
+          <div style={{ position:'absolute', bottom:0, left:'50%', transform:'translateX(-50%)', zIndex:10 }}>
+            {isGrave
+              ? <AvatarRender equippedItems={equipped} slugMap={slugMap} size={avatarSize} onlyGrave />
+              : <AvatarRender equippedItems={avatarEquipped} slugMap={slugMap} size={avatarSize} />
+            }
+          </div>
         </div>
-        <div style={{ position:'absolute', top:10, left:10, display:'flex', gap:5, zIndex:20, alignItems:'center' }}>
-          <button onClick={handleBack}
-            style={{ padding:'5px 12px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.15)', color:'#e2e8f0', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', gap:5 }}>
-            ← Geri {dirty && <span style={{ fontSize:9, color:'#4ade80' }}>●</span>}
-          </button>
-          <button onClick={undo} disabled={histIdx<=0}
-            style={{ padding:'4px 10px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.12)', color:histIdx<=0?'#1e293b':'#94a3b8', fontSize:15, cursor:histIdx<=0?'default':'pointer' }}>↩</button>
-          <button onClick={redo} disabled={histIdx>=hist.length-1}
-            style={{ padding:'4px 10px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.12)', color:histIdx>=hist.length-1?'#1e293b':'#94a3b8', fontSize:15, cursor:histIdx>=hist.length-1?'default':'pointer' }}>↪</button>
-        </div>
-        <div style={{ position:'absolute', top:10, right:10, display:'flex', gap:6, zIndex:20, alignItems:'center' }}>
-          <button onClick={() => { setBgMode(m => m==='night'?'day':'night'); setBgErr(false); }}
-            style={{ width:36, height:36, borderRadius:'50%', background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.15)', fontSize:16, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>
-            {bgMode==='night'?'🌙':'☀️'}
-          </button>
-        </div>
-        <div style={{ position:'absolute', top:10, left:'50%', transform:'translateX(-50%)', zIndex:20 }}>
-          <p style={{ fontSize:11, fontWeight:700, color:'rgba(255,255,255,0.5)', textAlign:'center', whiteSpace:'nowrap' }}>
-            {wardrobe.name || `Gardrop`}
-          </p>
-        </div>
-        <div style={{ position:'absolute', bottom:0, left:'50%', transform:'translateX(-50%)', zIndex:10 }}>
-          {isGrave
-            ? <AvatarRender equippedItems={equipped} slugMap={slugMap} size={avatarSize} onlyGrave />
-            : <AvatarRender equippedItems={avatarEquipped} slugMap={slugMap} size={avatarSize} />
-          }
-        </div>
-      </div>
       )}
 
       {/* Alt panel */}
@@ -1162,14 +1083,25 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
                 </div>
               </div>
             )}
+            {/* ── ITEM GRID — SwipeToChat ile sarılı, swipe SADECE burada çalışır ── */}
             {!isSkin && activeSlot!==null && activeSlot!=='BACKGROUND' && (
-              <div style={{ flex:1, overflow:'hidden', minHeight:0 }}>
-                <ItemGrid items={activeItems} selectedId={activeValue} onSelect={setSlotValue}
-                  onRemove={() => setSlotValue(null)} resetKey={activeSlot} canRemove={canRemove}
-                  itemType={activeItemType} isFav={isFav} onToggleFav={user ? toggleFav : null} getFavIds={getFavIds}
-                  onSuggest={roomMode && otherUid && onSuggestToOther ? (itemId, slug) => onSuggestToOther(isGrave ? 'gravestoneId' : activeSlot, itemId, slug, activeSlotDef?.label || 'Mezar') : null}
-                />
-              </div>
+              <SwipeToChat onSwipeLeft={roomMode ? onSwipeLeftToChat : undefined}>
+                <div style={{ flex:1, overflow:'hidden', minHeight:0 }}>
+                  <ItemGrid
+                    items={activeItems}
+                    selectedId={activeValue}
+                    onSelect={setSlotValue}
+                    onRemove={() => setSlotValue(null)}
+                    resetKey={activeSlot}
+                    canRemove={canRemove}
+                    itemType={activeItemType}
+                    isFav={isFav}
+                    onToggleFav={user ? toggleFav : null}
+                    getFavIds={getFavIds}
+                    onSuggest={roomMode && otherUid && onSuggestToOther ? (itemId, slug) => onSuggestToOther(isGrave ? 'gravestoneId' : activeSlot, itemId, slug, activeSlotDef?.label || 'Mezar') : null}
+                  />
+                </div>
+              </SwipeToChat>
             )}
           </div>
         )}
@@ -1236,14 +1168,7 @@ export default function Wardrobe({ onEquippedChange, initialEquipped, userDoc, c
     if (!userDoc) return;
     const dbWardrobes = userDoc.wardrobes || [];
     if (dbWardrobes.length === 0 && initialEquipped) {
-      const defaultWardrobe = {
-        id:           genId(),
-        name:         'Varsayılan',
-        tags:         [],
-        equippedItems: { ...DEFAULT_EQUIPPED, ...initialEquipped },
-        createdAt:    Date.now(),
-        order:        0,
-      };
+      const defaultWardrobe = { id: genId(), name: 'Varsayılan', tags: [], equippedItems: { ...DEFAULT_EQUIPPED, ...initialEquipped }, createdAt: Date.now(), order: 0 };
       setWardrobes([defaultWardrobe]);
     } else {
       setWardrobes(dbWardrobes);
@@ -1266,34 +1191,23 @@ export default function Wardrobe({ onEquippedChange, initialEquipped, userDoc, c
     } catch {}
   };
 
-  const handleSelectWardrobe = (w) => { setSelectedWardrobe(w); };
-  const handleEditorBack = () => { setSelectedWardrobe(null); };
+  const handleSelectWardrobe  = (w) => { setSelectedWardrobe(w); };
+  const handleEditorBack      = () => { setSelectedWardrobe(null); };
 
   const handleEditorSave = (newEquipped) => {
     const cur = wardrobesRef.current;
     const sel = selectedWardrobeRef.current;
     if (!sel) return;
-    const updated = cur.map(w =>
-      w.id === sel.id ? { ...w, equippedItems: newEquipped } : w
-    );
+    const updated = cur.map(w => w.id === sel.id ? { ...w, equippedItems: newEquipped } : w);
     setWardrobes(updated);
     setSelectedWardrobe(prev => prev ? { ...prev, equippedItems: newEquipped } : prev);
     saveToFS(updated);
-    if (sel.id === cur[0]?.id) {
-      onEquippedChange?.(newEquipped);
-    }
+    if (sel.id === cur[0]?.id) { onEquippedChange?.(newEquipped); }
   };
 
   const handleAddWardrobe = () => {
     if (wardrobes.length >= wardrobeSlots) return;
-    const newW = {
-      id:           genId(),
-      name:         '',
-      tags:         [],
-      equippedItems: { ...DEFAULT_EQUIPPED },
-      createdAt:    Date.now(),
-      order:        wardrobes.length,
-    };
+    const newW = { id: genId(), name: '', tags: [], equippedItems: { ...DEFAULT_EQUIPPED }, createdAt: Date.now(), order: wardrobes.length };
     const next = [...wardrobes, newW];
     setWardrobes(next);
     saveToFS(next);
@@ -1331,10 +1245,7 @@ export default function Wardrobe({ onEquippedChange, initialEquipped, userDoc, c
     if (userCoins < SLOT_EXPAND_COST) { showToast(`Yetersiz altın (${SLOT_EXPAND_COST} 🪙 gerekli)`, false); return; }
     setBusy(true);
     try {
-      await updateDoc(doc(db, 'users', user.uid), {
-        wardrobeSlots: wardrobeSlots + 1,
-        coins:         userCoins - SLOT_EXPAND_COST,
-      });
+      await updateDoc(doc(db, 'users', user.uid), { wardrobeSlots: wardrobeSlots + 1, coins: userCoins - SLOT_EXPAND_COST });
       setWardrobeSlots(p => p + 1);
       showToast(`Slot genişletildi!`);
     } catch (e) { showToast(e.message, false); }
@@ -1370,39 +1281,24 @@ export default function Wardrobe({ onEquippedChange, initialEquipped, userDoc, c
       {toast && (
         <div style={{ position:'fixed', top:70, right:16, zIndex:9999, padding:'10px 18px', borderRadius:12, fontSize:13, fontWeight:700, background:toast.ok?'rgba(34,197,94,0.15)':'rgba(239,68,68,0.15)', border:`1px solid ${toast.ok?'rgba(34,197,94,0.4)':'rgba(239,68,68,0.4)'}`, color:toast.ok?'#4ade80':'#f87171', boxShadow:'0 4px 20px rgba(0,0,0,0.4)' }}>{toast.msg}</div>
       )}
-
       <EditNameModal open={!!editModal} onClose={() => setEditModal(null)} wardrobe={editModal} onSave={handleEditSave} allTags={allTags} />
-
       {selectedWardrobe ? (
         <WardrobeEditor
           wardrobe={selectedWardrobe}
           onBack={handleEditorBack}
           onSave={handleEditorSave}
-          slugMap={slugMap}
-          bpSlugMap={bpSlugMap}
-          bpIdMap={bpIdMap}
-          typeGroups={typeGroups}
-          backgrounds={backgrounds}
-          itemsVersion={itemsVersion}
-          user={user}
-          isFav={isFav}
-          toggleFav={toggleFav}
-          getFavIds={getFavIds}
+          slugMap={slugMap} bpSlugMap={bpSlugMap} bpIdMap={bpIdMap}
+          typeGroups={typeGroups} backgrounds={backgrounds}
+          itemsVersion={itemsVersion} user={user}
+          isFav={isFav} toggleFav={toggleFav} getFavIds={getFavIds}
         />
       ) : (
         <WardrobeList
-          wardrobes={wardrobes}
-          slots={wardrobeSlots}
-          slugMap={slugMap}
-          onSelect={handleSelectWardrobe}
-          onAdd={handleAddWardrobe}
-          onDelete={handleDeleteWardrobe}
-          onMove={handleMoveWardrobe}
-          onEdit={(w) => setEditModal(w)}
-          onExpand={handleExpandSlots}
-          userCoins={userDoc?.coins ?? 0}
-          busy={busy}
-          SLOT_EXPAND_COST={SLOT_EXPAND_COST}
+          wardrobes={wardrobes} slots={wardrobeSlots} slugMap={slugMap}
+          onSelect={handleSelectWardrobe} onAdd={handleAddWardrobe}
+          onDelete={handleDeleteWardrobe} onMove={handleMoveWardrobe}
+          onEdit={(w) => setEditModal(w)} onExpand={handleExpandSlots}
+          userCoins={userDoc?.coins ?? 0} busy={busy} SLOT_EXPAND_COST={SLOT_EXPAND_COST}
         />
       )}
     </div>
