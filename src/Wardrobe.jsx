@@ -952,7 +952,7 @@ function EditNameModal({ open, onClose, wardrobe, onSave, allTags }) {
 // ─────────────────────────────────────────────────────────────
 // Editör (tek gardrop için)
 // ─────────────────────────────────────────────────────────────
-export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, bpIdMap, typeGroups, backgrounds, itemsVersion, user, isFav, toggleFav, getFavIds, roomMode, onSuggestToOther, otherUid, onEquippedChange }) {
+export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, bpIdMap, typeGroups, backgrounds, itemsVersion, user, isFav, toggleFav, getFavIds, roomMode, onSuggestToOther, otherUid, onEquippedChange, onOutfitSetsOpen }) {
   const [equipped,  setEquippedRaw] = useState({ ...DEFAULT_EQUIPPED, ...wardrobe.equippedItems });
   const [hist,      setHist]        = useState([{ ...DEFAULT_EQUIPPED, ...wardrobe.equippedItems }]);
   const [histIdx,   setHistIdx]     = useState(0);
@@ -1107,6 +1107,15 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
                 </SlotButton>
               );
             })()}
+            {roomMode && onOutfitSetsOpen && (
+              <>
+                <div style={{ width:1, background:'rgba(255,255,255,0.08)', margin:'4px 2px', alignSelf:'stretch', flexShrink:0 }} />
+                <button onClick={onOutfitSetsOpen} title="Kostüm Setleri & Rastgele"
+                  style={{ flexShrink:0, width:44, height:44, borderRadius:10, border:'1.5px solid rgba(124,58,237,0.4)', background:'rgba(124,58,237,0.12)', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', fontSize:19, lineHeight:1 }}>
+                  🎲
+                </button>
+              </>
+            )}
           </div>
         )}
 
