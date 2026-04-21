@@ -395,30 +395,46 @@ function RandomModal({ open, onClose, onApply, typeGroups }) {
 
 function ItemCard({ item, selected, onClick, isFav, onToggleFav, onShareItem }) {
   const [err, setErr] = useState(false);
+
   const slug   = slugFromImageUrl(item.imageUrl);
   const rarity = item.rarity || 'COMMON';
 
   return (
-    <div onClick={onClick} style={{ aspectRatio:'1', borderRadius:11, border:`2px solid ${selected ? '#7c3aed' : (RARITY_BORDER[rarity] || RARITY_BORDER.COMMON)}`, background:selected ? 'rgba(124,58,237,0.25)' : (RARITY_BG[rarity] || RARITY_BG.COMMON), boxShadow:selected ? '0 0 14px rgba(124,58,237,0.5)' : (RARITY_GLOW[rarity] || 'none'), display:'flex', alignItems:'center', justifyContent:'center', position:'relative', overflow:'hidden', cursor:'pointer', transition:'border-color 0.12s, background 0.12s, box-shadow 0.12s', padding:3 }}>
+    <div
+      onClick={onClick}
+      style={{ aspectRatio:'1', borderRadius:11,
+        border:`2px solid ${selected ? '#7c3aed' : (RARITY_BORDER[rarity] || RARITY_BORDER.COMMON)}`,
+        background: selected ? 'rgba(124,58,237,0.25)' : (RARITY_BG[rarity] || RARITY_BG.COMMON),
+        boxShadow: selected ? '0 0 14px rgba(124,58,237,0.5)' : (RARITY_GLOW[rarity] || 'none'),
+        display:'flex', alignItems:'center', justifyContent:'center',
+        position:'relative', overflow:'hidden', cursor:'pointer',
+        transition:'border-color 0.1s, background 0.1s, box-shadow 0.1s',
+        padding:3, userSelect:'none', WebkitUserSelect:'none' }}>
+
       {!err
-        ? <img src={item.imageUrl} alt={slug} style={{ width:'85%', height:'85%', objectFit:'contain' }} onError={() => setErr(true)} loading="lazy" />
-        : <span style={{ fontSize:7, color:'#334155', fontFamily:'monospace' }}>{slug?.slice(0,8)}</span>
+        ? <img src={item.imageUrl} alt={slug} style={{ width:'85%', height:'85%', objectFit:'contain', pointerEvents:'none' }} onError={() => setErr(true)} loading="lazy" />
+        : <span style={{ fontSize:7, color:'#334155', fontFamily:'monospace', pointerEvents:'none' }}>{slug?.slice(0,8)}</span>
       }
-      <span style={{ position:'absolute', top:2, right:3, fontSize:8, fontWeight:800, color:RARITY_COLOR[rarity]||'#64748b', textShadow:'0 1px 4px rgba(0,0,0,0.9)', lineHeight:1 }}>{RARITY_LABEL[rarity]}</span>
+
+      <span style={{ position:'absolute', top:2, right:3, fontSize:8, fontWeight:800, color:RARITY_COLOR[rarity]||'#64748b', textShadow:'0 1px 4px rgba(0,0,0,0.9)', lineHeight:1, pointerEvents:'none' }}>{RARITY_LABEL[rarity]}</span>
+
       {onToggleFav && (
-        <button onClick={e => { e.stopPropagation(); onToggleFav(); }} type="button"
+        <button onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onToggleFav(); }} type="button"
           style={{ position:'absolute', bottom:2, left:2, width:18, height:18, borderRadius:'50%', background:isFav ? 'rgba(234,179,8,0.9)' : 'rgba(0,0,0,0.5)', border:'none', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', fontSize:10, padding:0, lineHeight:1, zIndex:10, transition:'background 0.12s' }}>
           {isFav ? '★' : '☆'}
         </button>
       )}
+
       {onShareItem && (
-        <button onClick={e => { e.stopPropagation(); onShareItem(); }} type="button"
-          style={{ position:'absolute', bottom:2, right:2, width:18, height:18, borderRadius:'50%', background:'rgba(124,58,237,0.85)', border:'none', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, padding:0, lineHeight:1, zIndex:10 }}>
+        <button onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onShareItem(); }} type="button"
+          style={{ position:'absolute', bottom:2, right:2, width:18, height:18, borderRadius:'50%', background:'rgba(124,58,237,0.75)', border:'none', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, padding:0, lineHeight:1, zIndex:10, transition:'background 0.12s' }}
+          title="Sohbette paylaş">
           💬
         </button>
       )}
+
       {selected && (
-        <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(124,58,237,0.1)' }}>
+        <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(124,58,237,0.1)', pointerEvents:'none' }}>
           <span style={{ fontSize:24, opacity:0.9 }}>✓</span>
         </div>
       )}
@@ -426,7 +442,7 @@ function ItemCard({ item, selected, onClick, isFav, onToggleFav, onShareItem }) 
   );
 }
 
-function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove = true, itemType, isFav, onToggleFav, getFavIds, onShareItem }) {
+function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove = true, itemType, isFav, onToggleFav, getFavIds, onShareItem, onSwipeLeft }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [filters, setFilters]       = useState({ ...DEFAULT_FILTERS });
   const [visible, setVisible]       = useState(PAGE_SIZE);
@@ -582,7 +598,24 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
           <button onClick={onRemove} style={{ padding:'5px 10px', borderRadius:8, fontSize:11, fontWeight:600, border:'1px solid rgba(239,68,68,0.3)', background:'rgba(239,68,68,0.08)', color:'#f87171', cursor:'pointer', flexShrink:0 }}>✕</button>
         )}
       </div>
-      <div ref={scrollRef} onScroll={handleScroll} style={{ flex:1, overflowY:'auto', padding:'6px 8px 12px' }}>
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        onTouchStart={onSwipeLeft ? (e => {
+          const t = e.touches[0];
+          scrollRef._swX = t.clientX;
+          scrollRef._swY = t.clientY;
+        }) : undefined}
+        onTouchEnd={onSwipeLeft ? (e => {
+          if (scrollRef._swX === undefined) return;
+          const dx = e.changedTouches[0].clientX - scrollRef._swX;
+          const dy = e.changedTouches[0].clientY - scrollRef._swY;
+          scrollRef._swX = undefined;
+          if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.8 && dx < 0) {
+            onSwipeLeft();
+          }
+        }) : undefined}
+        style={{ flex:1, overflowY:'auto', padding:'6px 8px 12px' }}>
         <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:6 }}>
           {processed.slice(0, visible).map(item => (
             <ItemCard key={item.id} item={item} selected={item.id === selectedId}
@@ -708,13 +741,41 @@ function CodePanel({ equipped, setEquipped, bpSlugMap, bpIdMap }) {
   };
 
   const handleGenerate = async () => {
+    if (!equipped.avatarClothesBodyId && !equipped.bodyPaintSlug) {
+      flash('err', 'Kıyafet veya deri tonu seçili olmalı');
+      return;
+    }
     setBusy(true);
+    setMyCode(null);
     try {
       const code = await generateShareCode(equipped, bpIdMap);
+      if (!code || typeof code !== 'string' || code.length < 4) {
+        throw new Error('API geçersiz kod döndürdü — tekrar deneyin');
+      }
       setMyCode(code);
-      flash('ok','Kod oluşturuldu!');
-    } catch (e) { flash('err', e.message); }
+      flash('ok', 'Kod oluşturuldu! ✓');
+    } catch (e) {
+      const msg = e.message || '';
+      if (msg.includes('403') || msg.includes('allowlist')) {
+        flash('err', 'API erişim hatası — internet bağlantını kontrol et');
+      } else {
+        flash('err', msg || 'Kod üretilemedi');
+      }
+    }
     finally { setBusy(false); }
+  };
+
+  const handleShareMyCode = async () => {
+    if (!myCode) return;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'WW Avatar Kodu', text: `Avatarım: ${myCode}` });
+      } else {
+        await navigator.clipboard.writeText(myCode);
+        setCopied(myCode);
+        setTimeout(() => setCopied(''), 1500);
+      }
+    } catch {}
   };
 
   const lbl = { fontSize:10, fontWeight:700, letterSpacing:'0.1em', color:'#475569', textTransform:'uppercase', marginBottom:8, display:'block' };
@@ -740,15 +801,22 @@ function CodePanel({ equipped, setEquipped, bpSlugMap, bpIdMap }) {
         <span style={lbl}>Kod Üret</span>
         <p style={{ fontSize:10, color:'#334155', marginBottom:8 }}>⚠️ Kıyafet ve deri tonu seçili olmalı</p>
         <button onClick={handleGenerate} disabled={busy}
-          style={{ width:'100%', padding:'10px 0', borderRadius:11, border:'1.5px solid rgba(124,58,237,0.4)', background:'rgba(124,58,237,0.1)', color:'#a78bfa', fontSize:13, fontWeight:700, cursor:'pointer', opacity:busy?0.5:1 }}>
-          {busy ? '⏳ Üretiliyor…' : '🔗 Paylaşım Kodu Üret'}
+          style={{ width:'100%', padding:'10px 0', borderRadius:11, border:`1.5px solid ${busy?'rgba(124,58,237,0.2)':'rgba(124,58,237,0.5)'}`, background: busy ? 'rgba(124,58,237,0.05)' : 'rgba(124,58,237,0.12)', color:'#a78bfa', fontSize:13, fontWeight:700, cursor:busy?'default':'pointer', opacity:busy?0.6:1, transition:'all 0.15s' }}>
+          {busy ? '⏳ alınıyor…' : '🔗 Paylaşım Kodu Üret'}
         </button>
         {myCode && (
           <div style={{ marginTop:10, display:'flex', alignItems:'center', gap:8, background:'rgba(0,0,0,0.5)', borderRadius:12, border:'1px solid rgba(124,58,237,0.35)', padding:'10px 14px' }}>
             <span style={{ flex:1, fontFamily:'monospace', fontSize:22, letterSpacing:'0.3em', color:'#fff', fontWeight:700 }}>{myCode}</span>
-            <button onClick={() => copy(myCode)} style={{ fontSize:11, color:'#475569', background:'none', border:'none', cursor:'pointer', fontWeight:600 }}>
-              {copied===myCode ? '✓ Kopyalandı' : '📋 Kopyala'}
-            </button>
+            <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
+              <button onClick={() => copy(myCode)} style={{ fontSize:11, color:'#475569', background:'none', border:'none', cursor:'pointer', fontWeight:600 }}>
+                {copied===myCode ? '✓ Kopyalandı' : '📋 Kopyala'}
+              </button>
+              {navigator.share && (
+                <button onClick={handleShareMyCode} style={{ fontSize:11, color:'#a78bfa', background:'none', border:'none', cursor:'pointer', fontWeight:600 }}>
+                  🔗 Paylaş
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -814,7 +882,7 @@ function WardrobeList({ wardrobes, slots, slugMap, onSelect, onAdd, onDelete, on
                 onMouseEnter={e => { e.currentTarget.style.borderColor = idx===0 ? 'rgba(124,58,237,0.6)' : 'rgba(255,255,255,0.15)'; }}
                 onMouseLeave={e => { e.currentTarget.style.borderColor = idx===0 ? 'rgba(124,58,237,0.35)' : 'rgba(255,255,255,0.07)'; }}>
                 <div style={{ width:56, height:72, position:'relative', flexShrink:0 }}>
-                  <AvatarRender equippedItems={w.equippedItems} slugMap={slugMap} size={56} />
+                  <AvatarRender equippedItems={{...w.equippedItems, gravestoneId:null}} slugMap={slugMap} size={56} />
                 </div>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ display:'flex', alignItems:'center', gap:6, marginBottom:3 }}>
@@ -952,16 +1020,59 @@ function EditNameModal({ open, onClose, wardrobe, onSave, allTags }) {
 // ─────────────────────────────────────────────────────────────
 // Editör (tek gardrop için)
 // ─────────────────────────────────────────────────────────────
-export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, bpIdMap, typeGroups, backgrounds, itemsVersion, user, isFav, toggleFav, getFavIds, roomMode, onSuggestToOther, otherUid, onEquippedChange, onOutfitSetsOpen, onSwipeLeftToChat, onShareItemToChat }) {
+export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, bpIdMap, typeGroups, backgrounds, itemsVersion, user, isFav, toggleFav, getFavIds, roomMode, onSuggestToOther, otherUid, onEquippedChange, onOutfitSetsOpen, onSwipeLeftToChat, onShareItemToChat, onShareAvatarToRoom, initialSlot, onInitialSlotConsumed, onBgChange }) {
   const [equipped,  setEquippedRaw] = useState({ ...DEFAULT_EQUIPPED, ...wardrobe.equippedItems });
   const [hist,      setHist]        = useState([{ ...DEFAULT_EQUIPPED, ...wardrobe.equippedItems }]);
   const [histIdx,   setHistIdx]     = useState(0);
   const [activeSlot,  setActiveSlot]  = useState(SLOTS[0].key);
   const [bottomTab,   setBottomTab]   = useState('items');
+
+  // initialSlot: dışarıdan belirli bir slota atla (fav navigasyon)
+  useEffect(() => {
+    if (!initialSlot) return;
+    const valid = SLOTS.find(s => s.key === initialSlot) || (initialSlot === 'gravestoneId' ? 'GRAVE' : null);
+    if (valid) {
+      setActiveSlot(initialSlot === 'gravestoneId' ? 'GRAVE' : initialSlot);
+      setBottomTab('items');
+    }
+    onInitialSlotConsumed?.();
+  }, [initialSlot]);
   const [bgMode,      setBgMode]      = useState('night');
   const [bgErr,       setBgErr]       = useState(false);
-  const [selectedBgId,setSelectedBgId] = useState('LOw');
+  const [selectedBgId,setSelectedBgId] = useState(null);
   const [dirty,       setDirty]       = useState(false);
+
+  // Arka plan listesi yüklenince otomatik seç
+  useEffect(() => {
+    if (backgrounds.length > 0 && !selectedBgId) {
+      const preferred = backgrounds.find(b => b.id === 'LOw') || backgrounds[0];
+      setSelectedBgId(preferred.id);
+      setBgErr(false);
+    }
+  }, [backgrounds, selectedBgId]);
+
+  // selectedBgId değişince hata sıfırla
+  useEffect(() => { setBgErr(false); }, [selectedBgId]);
+
+  // roomMode: arka plan değişince dışarıya bildir
+  useEffect(() => {
+    if (!roomMode || !onBgChange) return;
+    const bg = selectedBgId ? backgrounds.find(b => b.id === selectedBgId) : null;
+    onBgChange({ bg, bgMode, bgColor, bgImageUrl: bg && !bgErr ? getBgUrl(bg, bgMode) : null });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBgId, bgMode, bgErr, roomMode]);
+
+  // roomMode: dışarıdan myEquipped değişince (undo/redo/giy) buraya yansıt
+  const prevExternalRef = useRef(null);
+  useEffect(() => {
+    if (!roomMode) return;
+    const eq = wardrobe.equippedItems;
+    if (!eq) return;
+    const key = JSON.stringify(eq);
+    if (prevExternalRef.current === key) return;
+    prevExternalRef.current = key;
+    setEquippedRaw({ ...DEFAULT_EQUIPPED, ...eq });
+  });
 
   const setEquipped = useCallback((updater) => {
     setEquippedRaw(prev => {
@@ -1002,12 +1113,18 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
   const setSlotValue = (id) => { const key = isGrave ? 'gravestoneId' : activeSlot; if (!key) return; setEquipped(p => ({ ...p, [key]: id })); };
   const setSkin      = (n)  => setEquipped(p => ({ ...p, skinColor:n, bodyPaintSlug:`skin-${n}` }));
 
-  const selectedBg = backgrounds.find(bg => bg.id === selectedBgId);
-  const bgImageUrl = selectedBg && !bgErr
-    ? (bgMode==='night' ? (selectedBg.imageNight?.url ?? selectedBg.imageDay?.url ?? null) : (selectedBg.imageDay?.url ?? null))
-    : null;
+  const selectedBg = selectedBgId ? backgrounds.find(bg => bg.id === selectedBgId) : (backgrounds[0] ?? null);
+  const getBgUrl = (bg, mode) => {
+    if (!bg) return null;
+    const night = bg.imageNight?.url ?? (typeof bg.imageNight === 'string' ? bg.imageNight : null) ?? bg.imageDay?.url ?? (typeof bg.imageDay === 'string' ? bg.imageDay : null) ?? null;
+    const day   = bg.imageDay?.url ?? (typeof bg.imageDay === 'string' ? bg.imageDay : null) ?? bg.imageNight?.url ?? (typeof bg.imageNight === 'string' ? bg.imageNight : null) ?? null;
+    return mode === 'night' ? night : day;
+  };
+  const bgImageUrl = selectedBg && !bgErr ? getBgUrl(selectedBg, bgMode) : null;
   const bgColor = selectedBg
-    ? (bgMode==='night' ? (selectedBg.backgroundColorNight ?? '#0d0d1a') : (selectedBg.backgroundColorDay ?? '#0d0d1a'))
+    ? (bgMode==='night'
+        ? (selectedBg.backgroundColorNight ?? selectedBg.backgroundColorDay ?? '#0d0d1a')
+        : (selectedBg.backgroundColorDay ?? selectedBg.backgroundColorNight ?? '#0d0d1a'))
     : '#0d0d1a';
 
   const avatarSize     = Math.round(Math.min(window.innerHeight * 0.42, 340) * 0.88);
@@ -1060,6 +1177,13 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
           {[['items',tabLabel],['detail','Detay'],['code','Kod'],...(roomMode ? [] : [['presets','Setler']])].map(([id,lbl]) => (
             <button key={id} onClick={() => setBottomTab(id)} style={{ flex:1, minWidth:55, padding:'10px 0', fontSize:11, fontWeight:700, letterSpacing:'0.06em', textTransform:'uppercase', border:'none', background:'none', cursor:'pointer', whiteSpace:'nowrap', color:bottomTab===id?'#a78bfa':'#334155', borderBottom:bottomTab===id?'2px solid #7c3aed':'2px solid transparent', transition:'color 0.12s' }}>{lbl}</button>
           ))}
+          {roomMode && onShareAvatarToRoom && (
+            <button onClick={onShareAvatarToRoom}
+              title="Avatarını sohbete paylaş"
+              style={{ padding:'10px 14px', fontSize:16, border:'none', background:'none', cursor:'pointer', color:'#a78bfa', flexShrink:0, borderBottom:'2px solid transparent' }}>
+              👤
+            </button>
+          )}
         </div>
 
         {/* Slot bar */}
@@ -1083,11 +1207,25 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
             })}
             <div style={{ width:1, background:'rgba(255,255,255,0.08)', margin:'4px 2px', alignSelf:'stretch', flexShrink:0 }} />
             {(() => {
-              const bgThumb = selectedBg ? (bgMode==='night' ? (selectedBg.imageNightSmall?.url??selectedBg.imageDaySmall?.url) : selectedBg.imageDaySmall?.url) : null;
+              const bgThumb = selectedBg
+                ? (() => {
+                    const getNightUrl = (bg) =>
+                      bg.imageNightSmall?.url ?? bg.imageNight?.url ??
+                      bg.imageNightSmall ?? (typeof bg.imageNight === 'string' ? bg.imageNight : null) ??
+                      bg.imageDaySmall?.url ?? bg.imageDay?.url ?? null;
+                    const getDayUrl = (bg) =>
+                      bg.imageDaySmall?.url ?? bg.imageDay?.url ??
+                      bg.imageDaySmall ?? (typeof bg.imageDay === 'string' ? bg.imageDay : null) ??
+                      bg.imageNightSmall?.url ?? bg.imageNight?.url ?? null;
+                    return bgMode==='night' ? getNightUrl(selectedBg) : getDayUrl(selectedBg);
+                  })()
+                : null;
               return (
                 <SlotButton active={activeSlot==='BACKGROUND'} onClick={() => setActiveSlot('BACKGROUND')} title="Arkaplan">
-                  {bgThumb
-                    ? <div style={{ width:'100%', height:'100%', borderRadius:7, overflow:'hidden', background:bgColor }}><img src={bgThumb} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} /></div>
+                  {selectedBgId
+                    ? <div style={{ width:'100%', height:'100%', borderRadius:7, overflow:'hidden', background:bgColor, position:'relative' }}>
+                        {bgThumb && <img src={bgThumb} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e=>{e.target.style.display='none';}} />}
+                      </div>
                     : <span style={{ fontSize:18, opacity:0.3 }}>🌄</span>
                   }
                 </SlotButton>
@@ -1136,14 +1274,25 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
                 <div style={{ flex:1, overflowY:'auto', padding:'8px 10px' }}>
                   <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:7 }}>
                     {backgrounds.map(bg => {
-                      const thumb = bgMode==='night' ? (bg.imageNightSmall?.url??bg.imageDaySmall?.url??null) : (bg.imageDaySmall?.url??null);
+                      // API'nin farklı field formatlarını destekle
+                      const getNightUrl = (bg) =>
+                        bg.imageNightSmall?.url ?? bg.imageNight?.url ??
+                        bg.imageNightSmall ?? (typeof bg.imageNight === 'string' ? bg.imageNight : null) ??
+                        bg.imageDaySmall?.url ?? bg.imageDay?.url ??
+                        bg.imageDaySmall ?? (typeof bg.imageDay === 'string' ? bg.imageDay : null) ?? null;
+                      const getDayUrl = (bg) =>
+                        bg.imageDaySmall?.url ?? bg.imageDay?.url ??
+                        bg.imageDaySmall ?? (typeof bg.imageDay === 'string' ? bg.imageDay : null) ??
+                        bg.imageNightSmall?.url ?? bg.imageNight?.url ??
+                        bg.imageNightSmall ?? (typeof bg.imageNight === 'string' ? bg.imageNight : null) ?? null;
+                      const thumb = bgMode==='night' ? getNightUrl(bg) : getDayUrl(bg);
                       const color = bgMode==='night' ? (bg.backgroundColorNight??'#0d0d1a') : (bg.backgroundColorDay??'#0d0d1a');
                       const sel   = selectedBgId===bg.id;
                       const rar   = bg.rarity||'COMMON';
                       return (
                         <button key={bg.id} onClick={() => setSelectedBgId(bg.id)}
                           style={{ aspectRatio:'4/3', borderRadius:10, overflow:'hidden', position:'relative', border:`2px solid ${sel?'#7c3aed':(RARITY_BORDER[rar]||'rgba(255,255,255,0.08)')}`, background:color, cursor:'pointer', transition:'all 0.12s', boxShadow:sel?'0 0 12px rgba(124,58,237,0.5)':(RARITY_GLOW[rar]||'none') }}>
-                          {thumb && <img src={thumb} alt="" style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }} />}
+                          {thumb && <img src={thumb} alt="" style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }} onError={e=>{e.target.style.display='none';}} />}
                           {sel && <span style={{ position:'absolute', top:3, left:4, fontSize:9, color:'#a78bfa', fontWeight:700, zIndex:10 }}>✓</span>}
                           <span style={{ position:'absolute', bottom:2, right:3, fontSize:7, fontWeight:800, color:RARITY_COLOR[rar]||'#64748b', zIndex:10, textShadow:'0 1px 3px rgba(0,0,0,0.9)' }}>{RARITY_LABEL[rar]}</span>
                         </button>
@@ -1158,7 +1307,14 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
                 <ItemGrid items={activeItems} selectedId={activeValue} onSelect={setSlotValue}
                   onRemove={() => setSlotValue(null)} resetKey={activeSlot} canRemove={canRemove}
                   itemType={activeItemType} isFav={isFav} onToggleFav={user ? toggleFav : null} getFavIds={getFavIds}
-                  onSuggest={roomMode && otherUid && onSuggestToOther ? (itemId, slug) => onSuggestToOther(isGrave ? 'gravestoneId' : activeSlot, itemId, slug, activeSlotDef?.label || 'Mezar') : null}
+                  onShareItem={
+                    roomMode && otherUid && onSuggestToOther
+                      ? (itemId, slug) => onSuggestToOther(isGrave ? 'gravestoneId' : activeSlot, itemId, slug, activeSlotDef?.label || 'Mezar')
+                      : onShareItemToChat
+                        ? (itemId, slug) => onShareItemToChat(isGrave ? 'gravestoneId' : activeSlot, itemId, slug, activeSlotDef?.label || activeSlot)
+                        : null
+                  }
+                  onSwipeLeft={onSwipeLeftToChat || null}
                 />
               </div>
             )}

@@ -35,7 +35,7 @@ function Section({ title, children }) {
 }
 
 export default function Profile() {
-  const { user, userDoc, logout, refreshUserDoc, setView, VIEWS, itemsVersion } = useAuth();
+  const { user, userDoc, logout, refreshUserDoc, setView, VIEWS, itemsVersion, equippedItems: ctxEquipped } = useAuth();
 
   const [liveDoc,  setLiveDoc]  = useState(userDoc);
   const [slugMap,  setSlugMap]  = useState({});
@@ -84,7 +84,7 @@ export default function Profile() {
 
   // Tabut (gravestoneId) avatar görünümünde gizlenir.
   // equippedItems'tan gravestoneId çıkarılmış versiyon sadece avatar render için kullanılır.
-  const rawEquipped      = d?.equippedItems || {};
+  const rawEquipped      = ctxEquipped || d?.equippedItems || {};
   const equippedForAvatar = { ...rawEquipped, gravestoneId: null }; // Avatar'da tabut gösterilmez
   const displayEquipped   = activeWardrobe
     ? { ...activeWardrobe.equippedItems, gravestoneId: null }

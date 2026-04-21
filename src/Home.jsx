@@ -122,7 +122,7 @@ function RoomCard({ room, onJoin }) {
 }
 
 export default function Home() {
-  const { user, userDoc, setView, VIEWS, itemsVersion, refreshUserDoc } = useAuth();
+  const { user, userDoc, setView, VIEWS, itemsVersion, refreshUserDoc, equippedItems: ctxEquipped } = useAuth();
   const activeRoomId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ww_room') : null;
   const [slugMap, setSlugMap] = useState({});
   const [rooms, setRooms] = useState([]);
@@ -176,7 +176,7 @@ export default function Home() {
     setView(VIEWS.ROOM);
   };
 
-  const equipped = userDoc?.equippedItems || {};
+  const equipped = ctxEquipped || userDoc?.equippedItems || {};
   const equippedForAvatar = { ...equipped, gravestoneId:null };
   const coins = userDoc?.coins ?? 0;
   const name = userDoc?.displayName || user?.displayName || 'Kullanıcı';
