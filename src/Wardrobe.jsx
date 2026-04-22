@@ -148,7 +148,7 @@ const COST_OPTIONS = [
 const SORT_OPTIONS = [
   { value:'RARITY_DESC', label:'Nadirlik ↓',              icon:'💎' },
   { value:'RARITY_ASC',  label:'Nadirlik ↑',              icon:'🪨' },
-  { value:'COST_DESC',   label:'Fiyat (Pahalı→Ucuz)',     icon:'💰' },
+  { value:'COST_DESC',   label:'Fiyat (Pahalı→Ucuz)',     icon:'🪙' },
   { value:'COST_ASC',    label:'Fiyat (Ucuz→Pahalı)',     icon:'🪙' },
   { value:'NAME_ASC',    label:'İsim A→Z',                icon:'🔤' },
   { value:'ID_ASC',      label:'ID A→Z',                  icon:'🆔' },

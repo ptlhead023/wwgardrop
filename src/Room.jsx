@@ -137,7 +137,7 @@ export function CreateRoomModal({ onClose, onCreated, coins, userDoc, user }) {
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 420, background: '#13131f', borderRadius: '20px 20px 0 0', border: '1px solid rgba(255,255,255,0.1)', padding: '28px 24px 44px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: '90%', maxWidth: '500px',margin:'auto', background: '#13131f', borderRadius: '20px 20px 0 0', border: '1px solid rgba(255,255,255,0.1)', padding: '28px 24px 44px', display: 'flex', flexDirection: 'column', gap: 14 ,maxHeight:'90vh',overflowY:'auto'}}>
         <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)', margin: '0 auto -4px' }} />
         <p style={{ fontSize: 18, fontWeight: 800, color: '#e2e8f0', textAlign: 'center' }}>🎨 Oda Kur</p>
 
@@ -1235,16 +1235,21 @@ export default function Room() {
         if (d.participantId) {
           // Owner çıkıyor, katılımcı var: odayı kapat (2 kişiden 1 kalmamalı, owner gittiğinde kapat)
           await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false });
-          await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı kapattı.`, createdAt: serverTimestamp() });
+          await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı kapattı.`, createdAt: serverTimestamp() }).catch(() => {});
+          // Katılımcının activeRoomId'sini temizle
+          await updateDoc(doc(db, 'users', d.participantId), { activeRoomId: null }).catch(() => {});
         } else {
           // Owner tek başına, odayı kapat
           await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false });
         }
       } else {
-        // Katılımcı çıkıyor: odadan sil, oda sahibi yalnız kalır
-        // Düzeltme #7: lastActivity güncelleniyor — Cloud Function "son heartbeat > 2dk" mantığı için
-        await updateDoc(doc(db, 'rooms', activeRoomId), { participantId: null, participantName: null, lastActivity: serverTimestamp() });
-        await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı terk etti.`, createdAt: serverTimestamp() });
+        // Katılımcı çıkıyor: oda otomatik kapanır (her iki taraf çıkınca oda ölmeli)
+        await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false, participantId: null, participantName: null, lastActivity: serverTimestamp() });
+        await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı terk etti. Oda kapatıldı.`, createdAt: serverTimestamp() }).catch(() => {});
+        // Owner'ın activeRoomId'sini de temizle
+        if (d.ownerId) {
+          await updateDoc(doc(db, 'users', d.ownerId), { activeRoomId: null }).catch(() => {});
+        }
       }
       await setDoc(doc(db, 'rooms', activeRoomId, 'presence', user.uid), { online: false, lastSeen: serverTimestamp() }, { merge: true });
       await cleanupEquipped();

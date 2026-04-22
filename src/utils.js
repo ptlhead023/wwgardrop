@@ -1,7 +1,7 @@
 const CDN2_BASE = 'https://cdn2.wolvesville.com';
 const CDN_BASE  = 'https://cdn.wolvesville.com';
 const API_BASE  = 'https://api.wolvesville.com';
-const API_KEY   = 'ohQIYRgSvBDrD1c1p57TA1E9c8xnLliRzBLBTY64WwQd3MEGLziiUmbJToOquow1';
+const API_KEY   = 'SkwmB22hkrioXrfrr18FyDKS2fURYBKXhY0ZoacrPmKOyMaZdnm2a0WVmq2AKzO2';
 const HEADERS   = { Authorization: `Bot ${API_KEY}`, Accept: 'application/json' };
 
 // ── URL helpers ───────────────────────────────────────────────

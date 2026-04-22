@@ -199,9 +199,16 @@ export default function Home() {
         if (d.ownerId === user.uid) {
           await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false });
           addDoc(collection(db,'rooms',activeRoomId,'messages'), { uid:'system', displayName:'Sistem', text:'Oda sahibi odayı kapattı.', createdAt:serverTimestamp() }).catch(() => {});
+          if (d.participantId) {
+            updateDoc(doc(db,'users',d.participantId), { activeRoomId:null }).catch(() => {});
+          }
         } else if (d.participantId === user.uid) {
-          await updateDoc(doc(db,'rooms',activeRoomId), { participantId:null, participantName:null });
-          addDoc(collection(db,'rooms',activeRoomId,'messages'), { uid:'system', displayName:'Sistem', text:`${userDoc?.displayName || 'Kullanıcı'} odayı terk etti.`, createdAt:serverTimestamp() }).catch(() => {});
+          // Katılımcı çıkınca oda kapanır, owner mahsur kalmaz
+          await updateDoc(doc(db,'rooms',activeRoomId), { isActive: false, participantId:null, participantName:null });
+          addDoc(collection(db,'rooms',activeRoomId,'messages'), { uid:'system', displayName:'Sistem', text:`${userDoc?.displayName || 'Kullanıcı'} odayı terk etti. Oda kapatıldı.`, createdAt:serverTimestamp() }).catch(() => {});
+          if (d.ownerId) {
+            updateDoc(doc(db,'users',d.ownerId), { activeRoomId:null }).catch(() => {});
+          }
         }
         updateDoc(doc(db,'rooms',activeRoomId,'presence',user.uid), { online:false }).catch(() => {});
         deleteDoc(doc(db,'rooms',activeRoomId,'equipped',user.uid)).catch(() => {});
@@ -225,7 +232,10 @@ export default function Home() {
           if (d.participantId)
             await updateDoc(doc(db,'users',d.participantId), { activeGameRoomId:null }).catch(() => {});
         } else if (d.participantId === user.uid) {
-          await updateDoc(doc(db,'game_rooms',activeGameRoomId), { participantId:null, participantName:null, playerO:null });
+          // Katılımcı çıkınca oyun odası da kapanır
+          await updateDoc(doc(db,'game_rooms',activeGameRoomId), { isActive:false, participantId:null, participantName:null, playerO:null });
+          if (d.ownerId)
+            updateDoc(doc(db,'users',d.ownerId), { activeGameRoomId:null }).catch(() => {});
         }
         updateDoc(doc(db,'game_rooms',activeGameRoomId,'presence',user.uid), { online:false }).catch(() => {});
       }
@@ -274,7 +284,7 @@ export default function Home() {
           <span style={{ fontSize:64 }}>🐺</span>
           <div style={{ textAlign:'center' }}>
             <p style={{ fontSize:22, fontWeight:800, color:'#e2e8f0', marginBottom:8 }}>Hoş Geldin!</p>
-            <p style={{ fontSize:14, color:'#475569', lineHeight:1.7 }}>gogıl ile giriş yap</p>
+            <p style={{ fontSize:14, color:'#475569', lineHeight:1.7 }}>gogıl veya ww ile kayıt/giriş yap</p>
           </div>
           <button onClick={() => setView(VIEWS.LOGIN)} style={{ padding:'14px 40px', borderRadius:16, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:15, fontWeight:700, cursor:'pointer' }}>Giriş Yap</button>
         </div>

@@ -13,6 +13,7 @@
     "@fingerprintjs/fingerprintjs": "^5.2.0",
     "@tailwindcss/postcss": "^4.2.2",
     "autoprefixer": "^10.4.27",
+    "chess.js": "^1.4.0",
     "firebase": "^12.12.0",
     "idb": "^8.0.3",
     "postcss": "^8.5.9",

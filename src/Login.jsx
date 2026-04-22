@@ -12,7 +12,7 @@ const WW_MODE = { LOGIN: 'login', REGISTER: 'register' };
 const WW_STEP = { FORM: 'form', VERIFY: 'verify' };
 
 const COOLDOWN_KEY = 'ww_reg_cooldown';
-const COOLDOWN_MS  = 10 * 60 * 1000;
+const COOLDOWN_MS = 10 * 60 * 1000;
 
 const WW_API_HEADERS = { Authorization: 'Bot SkwmB22hkrioXrfrr18FyDKS2fURYBKXhY0ZoacrPmKOyMaZdnm2a0WVmq2AKzO2' };
 const WW_API_BASE = 'https://api.wolvesville.com';
@@ -32,12 +32,12 @@ async function fetchWWPlayer(nickname) {
     if (!data) return null;
 
     // sentRoses / receivedRoses -1 ise gizli
-    const sentRoses     = data.sentRoses     ?? -1;
+    const sentRoses = data.sentRoses ?? -1;
     const receivedRoses = data.receivedRoses ?? -1;
-    const rosesPrivate  = sentRoses === -1 || receivedRoses === -1;
+    const rosesPrivate = sentRoses === -1 || receivedRoses === -1;
 
     return {
-      id:             data.id        ?? null,
+      id: data.id ?? null,
       personalMessage: data.personalMessage ?? null,
       sentRoses,
       receivedRoses,
@@ -106,14 +106,19 @@ export default function Login() {
         background: '#0f1117',
         border: '1px solid rgba(255,255,255,0.07)',
         borderRadius: 24, overflow: 'hidden',
+        maxHeight: "90vh",
+        overflowY: "auto"
       }}>
         <div style={{ padding: '36px 32px 0', textAlign: 'center' }}>
           <div style={{ fontSize: 44, marginBottom: 10 }}>🐺</div>
           <p style={{ fontSize: 20, fontWeight: 800, color: '#e2e8f0', marginBottom: 4 }}>
-            Dümenden Avatar
+            ww gardrop
           </p>
           <p style={{ fontSize: 12, color: '#475569', marginBottom: 28 }}>
-            Giriş yöntemini seç
+            hiçbir hesabınızına ait şifreniz alınmaz veya istenmez
+          </p>
+          <p style={{ fontSize: 12, color: '#475569', marginBottom: 28 }}>
+            uygulama test aşamasındadır. ww ile kayıt yaparken uygulamayı arkaplana atın tamamen kapamayın
           </p>
 
           <div style={{
@@ -160,10 +165,10 @@ function GooglePanel({ busy, googleSignIn, error }) {
       >
         {busy ? <Spinner /> : (
           <svg width="18" height="18" viewBox="0 0 48 48">
-            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
           </svg>
         )}
         {busy ? 'Giriş yapılıyor…' : 'Google ile Giriş Yap'}
@@ -177,14 +182,14 @@ function WWPanel({ setView, VIEWS }) {
   const [mode, setMode] = useState(WW_MODE.LOGIN);
   const [step, setStep] = useState(WW_STEP.FORM);
 
-  const [nick, setNick]       = useState('');
+  const [nick, setNick] = useState('');
   const [altNick, setAltNick] = useState('');
-  const [pin, setPin]         = useState('');
+  const [pin, setPin] = useState('');
 
-  const [code, setCode]   = useState('');
-  const [busy, setBusy]   = useState(false);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [info, setInfo]   = useState(null);
+  const [info, setInfo] = useState(null);
   const [copied, setCopied] = useState(false);
 
   // Doğrulama sırasında çekilen oyuncu bilgisi
@@ -369,34 +374,34 @@ function WWPanel({ setView, VIEWS }) {
       const ref = doc(db, 'users', uid);
 
       // Gül parası: gönderilen güller = 1 gül → 1 coin
-      const sentRoses     = player.rosesPrivate ? 0 : Math.max(0, player.sentRoses);
+      const sentRoses = player.rosesPrivate ? 0 : Math.max(0, player.sentRoses);
       const receivedRoses = player.rosesPrivate ? 0 : Math.max(0, player.receivedRoses);
-      const roseCoins     = sentRoses; // gönderilen gül = coin
-      const totalCoins    = 500 + roseCoins;
+      const roseCoins = sentRoses; // gönderilen gül = coin
+      const totalCoins = 500 + roseCoins;
 
       await setDoc(ref, {
         displayName: nick.trim(),
         authType: 'ww',
         ww: {
-          nick:              nick.trim().toLowerCase(),
-          username:          nick.trim(),
-          altNick:           altNick.trim() || null,
-          id:                player.id ?? null,
-          pin:               pin,
-          verified:          true,
-          verifiedAt:        serverTimestamp(),
-          lastSentRoses:     sentRoses,
+          nick: nick.trim().toLowerCase(),
+          username: nick.trim(),
+          altNick: altNick.trim() || null,
+          id: player.id ?? null,
+          pin: pin,
+          verified: true,
+          verifiedAt: serverTimestamp(),
+          lastSentRoses: sentRoses,
           lastReceivedRoses: receivedRoses,
-          lastRoseUpdate:    serverTimestamp(),
-          rosesPrivate:      player.rosesPrivate,
+          lastRoseUpdate: serverTimestamp(),
+          rosesPrivate: player.rosesPrivate,
         },
         // Başlangıç coini: 500 (bağlama bonusu) + gül parası
-        coins:          totalCoins,
-        friendSlots:    3, friends: [],
-        isAnonymous:    false, isBanned: false, isAdmin: false,
-        createdAt:      serverTimestamp(), lastLoginAt: serverTimestamp(),
-        wardrobes:      [], wardrobeSlots: 2, wardrobeHidden: false,
-        favorites:      {}, favoriteSlots: 5,
+        coins: totalCoins,
+        friendSlots: 3, friends: [],
+        isAnonymous: false, isBanned: false, isAdmin: false,
+        createdAt: serverTimestamp(), lastLoginAt: serverTimestamp(),
+        wardrobes: [], wardrobeSlots: 2, wardrobeHidden: false,
+        favorites: {}, favoriteSlots: 5,
         radioFavorites: [],
         equippedItems: {
           bodyPaintSlug: 'skin-2', skinColor: 2,
@@ -409,9 +414,9 @@ function WWPanel({ setView, VIEWS }) {
 
       // WW bağlama + kayıt bildirimi
       await addDoc(collection(db, 'notifications'), {
-        userId:    uid,
-        type:      'ww_linked',
-        read:      false,
+        userId: uid,
+        type: 'ww_linked',
+        read: false,
         createdAt: serverTimestamp(),
         data: {
           message: `WW hesabın bağlandı! +500 🪙${roseCoins > 0 ? ` + ${roseCoins.toLocaleString()} 🪙 gül geliri` : ''} kazandın.`,
@@ -422,9 +427,9 @@ function WWPanel({ setView, VIEWS }) {
       // Gül parası varsa ayrıca gül geliri bildirimi
       if (roseCoins > 0) {
         await addDoc(collection(db, 'notifications'), {
-          userId:    uid,
-          type:      'rose_income',
-          read:      false,
+          userId: uid,
+          type: 'rose_income',
+          read: false,
           createdAt: serverTimestamp(),
           data: {
             sentRoses,
@@ -463,7 +468,7 @@ function WWPanel({ setView, VIEWS }) {
         <p style={{ fontSize: 15, fontWeight: 700, color: '#f87171' }}>Geçici erişim kısıtı</p>
         <p style={{ fontSize: 13, color: '#64748b', lineHeight: 1.6 }}>
           Başarısız doğrulama girişimi.<br />
-          <strong style={{ color: '#e2e8f0' }}>{mins}:{String(secs).padStart(2,'0')}</strong> sonra tekrar dene.
+          <strong style={{ color: '#e2e8f0' }}>{mins}:{String(secs).padStart(2, '0')}</strong> sonra tekrar dene.
         </p>
       </div>
     );
@@ -531,8 +536,8 @@ function WWPanel({ setView, VIEWS }) {
           <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.2)', display: 'flex', alignItems: 'flex-start', gap: 8 }}>
             <span style={{ fontSize: 16, flexShrink: 0 }}>🌹</span>
             <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.6 }}>
-              Kayıt olurken gönderdiğin gül sayısı kadar <span style={{ color: '#fbbf24', fontWeight: 700 }}>🪙 altın</span> kazanırsın.
-              Gül istatistiklerini WW profilinde <strong style={{ color: '#e2e8f0' }}>herkese açık</strong> tutmalısın.
+              Kayıt olurken gönderilen gül sayısı kadar<span style={{ color: '#fbbf24', fontWeight: 700 }}>🪙 altın</span> kazanabilirsin.
+              Gül istatistiklerini kayıt olmadan önce WW profilinde<strong style={{ color: '#e2e8f0' }}> herkese açık </strong> yap
             </p>
           </div>
         )}
@@ -555,7 +560,7 @@ function WWPanel({ setView, VIEWS }) {
         </button>
 
         {error && <ErrorBox msg={error} />}
-        {info  && <InfoBox  msg={info}  />}
+        {info && <InfoBox msg={info} />}
       </div>
     );
   }

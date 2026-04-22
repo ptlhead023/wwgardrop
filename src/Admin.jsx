@@ -422,9 +422,9 @@ function UsersTab() {
   };
 
   return (
-    <div style={{ display:'flex', height:'100%', minHeight:0 }}>
+    <div style={{ display:'flex', height:'100vh',flexDirection: window.innerWidth < 768 ? 'column' : 'row', minHeight:0 }}>
       {toast && <Toast {...toast} />}
-      <div style={{ width:265, flexShrink:0, borderRight:'1px solid rgba(255,255,255,0.07)', display:'flex', flexDirection:'column', minHeight:0 }}>
+      <div style={{ width: window.innerWidth < 768 ? '100%' : 265,height: window.innerWidth < 768 ? '40%' : '100%', flexShrink:0, borderRight: window.innerWidth < 768 ? 'none' : '1px solid rgba(255,255,255,0.07)',borderBottom: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.07)' : 'none', display:'flex', flexDirection:'column', minHeight:0}}>
         <div style={{ padding:'10px 10px 6px', flexShrink:0 }}>
           <form onSubmit={e=>{e.preventDefault();setLastDoc(null);fetchUsers(true,search);}} style={{ display:'flex', gap:6, marginBottom:8 }}>
             <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="İsim ara…"

@@ -207,12 +207,12 @@ function WWLinkModal({ userId, onClose, onLinked }) {
 
       await addDoc(collection(db, 'notifications'), {
         userId, type: 'ww_linked', read: false, createdAt: serverTimestamp(),
-        data: { message: `WW hesabın bağlandı! +500 🪙${roseCoins > 0 ? ` + ${roseCoins.toLocaleString()} 🪙 gül geliri` : ''} kazandın.`, coinsEarned: 500 + roseCoins },
+        data: { message: `WW hesabın bağlandı! +500 �${roseCoins > 0 ? ` + ${roseCoins.toLocaleString()} � gül geliri` : ''} kazandın.`, coinsEarned: 500 + roseCoins },
       });
       if (roseCoins > 0) {
         await addDoc(collection(db, 'notifications'), {
           userId, type: 'rose_income', read: false, createdAt: serverTimestamp(),
-          data: { sentRoses, receivedRoses, coinsEarned: roseCoins, message: `${sentRoses.toLocaleString()} gülün ${roseCoins.toLocaleString()} 🪙 altına dönüştürüldü!` },
+          data: { sentRoses, receivedRoses, coinsEarned: roseCoins, message: `${sentRoses.toLocaleString()} gülün ${roseCoins.toLocaleString()} � altına dönüştürüldü!` },
         });
       }
       success = true; onLinked(nick.trim());
@@ -227,7 +227,7 @@ function WWLinkModal({ userId, onClose, onLinked }) {
           <span style={{ fontSize: 32 }}>🐺</span>
           <div>
             <p style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0' }}>WW Hesabını Bağla</p>
-            <p style={{ fontSize: 12, color: '#475569' }}>+<span style={{ color: '#fbbf24', fontWeight: 700 }}>500 🪙</span> + gül geliri</p>
+            <p style={{ fontSize: 12, color: '#475569' }}>+<span style={{ color: '#fbbf24', fontWeight: 700 }}>500 �</span> + gül geliri</p>
           </div>
           <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#475569', fontSize: 18, cursor: 'pointer' }}>✕</button>
         </div>
@@ -410,7 +410,7 @@ export default function Profile() {
           await addDoc(collection(db, 'notifications'), {
             userId: user.uid, type: 'rose_income', read: false, createdAt: serverTimestamp(),
             data: { sentRoses: newSent, sentDiff, coinsEarned, nickChanged, newNick: nickChanged ? newUsername : null,
-              message: `${sentDiff.toLocaleString()} yeni gülün ${coinsEarned.toLocaleString()} 🪙 altına dönüştürüldü!${nickChanged ? ` Nick: ${newUsername}` : ''}` },
+              message: `${sentDiff.toLocaleString()} yeni gülün ${coinsEarned.toLocaleString()} � altına dönüştürüldü!${nickChanged ? ` Nick: ${newUsername}` : ''}` },
           });
         } else {
           await setDoc(doc(db, 'users', user.uid), updateData, { merge: true });
@@ -500,7 +500,7 @@ export default function Profile() {
         {/* İstatistik Kutucukları */}
         <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
           {[
-            { label: 'Altın',      val: `🪙 ${coins.toLocaleString()}`, color: '#fbbf24' },
+            { label: 'Altın',      val: `� ${coins.toLocaleString()}`, color: '#fbbf24' },
             { label: 'Arkadaşlar', val: `${(d?.friends || []).length} / ${d?.friendSlots || 3}`, color: '#60a5fa' },
           ].map(s => (
             <div key={s.label} style={{ flex: 1, padding: '14px 16px', borderRadius: 16, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', textAlign: 'center' }}>
@@ -540,7 +540,7 @@ export default function Profile() {
                 {syncResult.rosesPrivate
                   ? <p style={{ fontSize: 11, color: '#f87171' }}>Gül istatistikleri gizli — gelir hesaplanamadı.</p>
                   : syncResult.coinsEarned > 0
-                    ? <p style={{ fontSize: 11, color: '#4ade80', lineHeight: 1.5 }}>✅ +{syncResult.coinsEarned.toLocaleString()} 🪙 ({syncResult.sentDiff?.toLocaleString()} yeni gül){syncResult.nickChanged && <><br />Nick güncellendi: <strong>{syncResult.newNick}</strong></>}</p>
+                    ? <p style={{ fontSize: 11, color: '#4ade80', lineHeight: 1.5 }}>✅ +{syncResult.coinsEarned.toLocaleString()} � ({syncResult.sentDiff?.toLocaleString()} yeni gül){syncResult.nickChanged && <><br />Nick güncellendi: <strong>{syncResult.newNick}</strong></>}</p>
                     : <p style={{ fontSize: 11, color: '#64748b' }}>Yeni gül geliri yok.{syncResult.nickChanged && <> Nick: <strong style={{ color: '#e2e8f0' }}>{syncResult.newNick}</strong></>}</p>}
               </div>
             )}
@@ -595,7 +595,7 @@ export default function Profile() {
               </div>
             ) : !isWWUser ? (
               <button onClick={() => setWwLinkOpen(true)} style={{ padding: '6px 14px', borderRadius: 10, border: '1px solid rgba(124,58,237,0.3)', background: 'rgba(124,58,237,0.08)', color: '#a78bfa', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-                Bağla +1000 🪙
+                Bağla +500 �
               </button>
             ) : null}
           </Row>
