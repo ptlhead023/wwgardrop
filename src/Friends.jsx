@@ -275,7 +275,11 @@ export default function Friends() {
           limit(15)
         );
         const snap = await getDocs(q);
-        if (!cancelled) setSearchResults(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        if (!cancelled) setSearchResults(
+          snap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter(p => !p.hideFromSearch)   // Aramalardan gizlenen kullanıcıları filtrele
+        );
       } catch {
         if (!cancelled) setSearchResults([]);
       } finally {

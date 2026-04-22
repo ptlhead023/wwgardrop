@@ -5,29 +5,29 @@ import { auth, db } from './firebase';
 import Login    from './Login';
 import Home     from './Home';
 import Profile  from './Profile';
-import Wardrobe from './Wardrobe';
 import Admin    from './Admin';
 import Shop     from './Shop';
 import Room     from './Room';
+import GameRoom from './GameRoom';
 
 export const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
 export const VIEWS = {
-  LOGIN:    'login',
-  HOME:     'home',
-  WARDROBE: 'wardrobe',
-  PROFILE:  'profile',
-  ADMIN:    'admin',
-  SHOP:     'shop',
-  ROOM:     'room',
+  LOGIN:      'login',
+  HOME:       'home',
+  WARDROBE:   'wardrobe',
+  PROFILE:    'profile',
+  ADMIN:      'admin',
+  SHOP:       'shop',
+  ROOM:       'room',
+  GAME_ROOM:  'game_room',
 };
 
 const NAV_ITEMS = [
-  { view: VIEWS.HOME,     icon: '🏠', label: 'Ana Sayfa' },
-  { view: VIEWS.WARDROBE, icon: '👗', label: 'Gardrob'   },
-  { view: VIEWS.SHOP,     icon: '🛒', label: 'Mağaza'    },
-  { view: VIEWS.PROFILE,  icon: '👤', label: 'Profil'    },
+  { view: VIEWS.HOME,    icon: '🏠', label: 'Ana Sayfa' },
+  { view: VIEWS.SHOP,    icon: '🛒', label: 'Mağaza'    },
+  { view: VIEWS.PROFILE, icon: '👤', label: 'Profil'    },
 ];
 
 const LS_EQUIPPED_KEY = 'ww_equipped';
@@ -130,9 +130,18 @@ function BottomNav({ view, setView }) {
   );
 }
 
+async function fetchClientIP() {
+  try {
+    const r = await fetch('https://api.ipify.org?format=json');
+    const j = await r.json();
+    return j.ip || null;
+  } catch { return null; }
+}
+
 async function createUserDoc(firebaseUser) {
   const ref  = doc(db, 'users', firebaseUser.uid);
   const snap = await getDoc(ref);
+  const ip   = await fetchClientIP();
   if (!snap.exists()) {
     await setDoc(ref, {
       displayName:    null,
@@ -145,7 +154,7 @@ async function createUserDoc(firebaseUser) {
       isBanned:       false,
       isAdmin:        false,
       fingerprint:    null,
-      ipv4:           null,
+      ipv4:           ip,
       ipv6:           null,
       createdAt:      serverTimestamp(),
       lastLoginAt:    serverTimestamp(),
@@ -165,7 +174,7 @@ async function createUserDoc(firebaseUser) {
     });
     return true;
   }
-  await setDoc(ref, { lastLoginAt: serverTimestamp() }, { merge: true });
+  await setDoc(ref, { lastLoginAt: serverTimestamp(), ipv4: ip }, { merge: true });
   return false;
 }
 
@@ -178,8 +187,9 @@ export default function App() {
   const [needsName,    setNeedsName]    = useState(false);
   const [itemsVersion, setItemsVersion] = useState(null);
 
-  const saveEquippedTimerRef = useRef(null);
+  const userDocUnsubRef = useRef(null);
 
+  // ── Admin config dinleyici ──────────────────────────────────
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'admin', 'config'), (snap) => {
       if (snap.exists()) {
@@ -194,7 +204,80 @@ export default function App() {
     return unsub;
   }, []);
 
+  // ── userDoc gerçek zamanlı dinleyici ──────────────────────────────────
+  const startUserDocListener = useCallback((uid) => {
+    if (userDocUnsubRef.current) {
+      userDocUnsubRef.current();
+      userDocUnsubRef.current = null;
+    }
+    const unsub = onSnapshot(doc(db, 'users', uid), (snap) => {
+      if (snap.exists()) {
+        const data = { id: uid, ...snap.data() };
+        setUserDoc(data);
+        if (data.equippedItems) lsSetEquipped(data.equippedItems);
+      }
+    }, (err) => {
+      console.error('userDoc listener error:', err);
+    });
+    userDocUnsubRef.current = unsub;
+  }, []);
+
+  const stopUserDocListener = useCallback(() => {
+    if (userDocUnsubRef.current) {
+      userDocUnsubRef.current();
+      userDocUnsubRef.current = null;
+    }
+  }, []);
+
+  // ── Auth state ──────────────────────────────────────────────
   useEffect(() => {
+    const wwUid  = sessionStorage.getItem('ww_uid');
+    const wwNick = sessionStorage.getItem('ww_nick');
+
+    if (wwUid) {
+      (async () => {
+        try {
+          const snap = await getDoc(doc(db, 'users', wwUid));
+          if (snap.exists()) {
+            const data = { id: wwUid, ...snap.data() };
+            setAuthUser({ uid: wwUid, displayName: wwNick || data.displayName, isWW: true });
+            setUserDoc(data);
+            if (data.equippedItems) lsSetEquipped(data.equippedItems);
+            startUserDocListener(wwUid);
+            // Aktif oyun odası kontrolü
+            const ssGameRoom = sessionStorage.getItem('ww_game_room') || sessionStorage.getItem('ww_game_join');
+            const fsGameRoom = data?.activeGameRoomId;
+            if (ssGameRoom || fsGameRoom) {
+              if (fsGameRoom && !sessionStorage.getItem('ww_game_room') && !sessionStorage.getItem('ww_game_join'))
+                sessionStorage.setItem('ww_game_room', fsGameRoom);
+              setView(VIEWS.GAME_ROOM);
+            } else {
+              // Design odası kontrolü
+              const ssRoom = sessionStorage.getItem('ww_room') || sessionStorage.getItem('ww_join_room');
+              const fsRoom = data?.activeRoomId;
+              if (ssRoom || fsRoom) {
+                if (fsRoom && !sessionStorage.getItem('ww_room') && !sessionStorage.getItem('ww_join_room'))
+                  sessionStorage.setItem('ww_room', fsRoom);
+                setView(VIEWS.ROOM);
+              } else {
+                setView(VIEWS.HOME);
+              }
+            }
+            fetchClientIP().then(ip => {
+              if (ip) setDoc(doc(db, 'users', wwUid), { lastLoginAt: serverTimestamp(), ipv4: ip }, { merge: true }).catch(() => {});
+            });
+          } else {
+            sessionStorage.removeItem('ww_uid');
+            sessionStorage.removeItem('ww_nick');
+          }
+        } catch {
+          sessionStorage.removeItem('ww_uid');
+          sessionStorage.removeItem('ww_nick');
+        }
+      })();
+      return;
+    }
+
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         await createUserDoc(firebaseUser);
@@ -204,51 +287,65 @@ export default function App() {
         setUserDoc(data);
         if (!data?.displayName) setNeedsName(true);
         if (data?.equippedItems) lsSetEquipped(data.equippedItems);
-        setView(VIEWS.HOME);
+        startUserDocListener(firebaseUser.uid);
+        // Aktif oyun odası kontrolü (design odalarından önce)
+        const ssGameRoom = sessionStorage.getItem('ww_game_room') || sessionStorage.getItem('ww_game_join');
+        const fsGameRoom = data?.activeGameRoomId;
+        if (ssGameRoom || fsGameRoom) {
+          if (fsGameRoom && !sessionStorage.getItem('ww_game_room') && !sessionStorage.getItem('ww_game_join'))
+            sessionStorage.setItem('ww_game_room', fsGameRoom);
+          setView(VIEWS.GAME_ROOM);
+        } else {
+          const ssRoom = sessionStorage.getItem('ww_room') || sessionStorage.getItem('ww_join_room');
+          const fsRoom = data?.activeRoomId;
+          if (ssRoom || fsRoom) {
+            if (fsRoom && !sessionStorage.getItem('ww_room') && !sessionStorage.getItem('ww_join_room'))
+              sessionStorage.setItem('ww_room', fsRoom);
+            setView(VIEWS.ROOM);
+          } else {
+            setView(VIEWS.HOME);
+          }
+        }
       } else {
+        stopUserDocListener();
         setAuthUser(null);
         setUserDoc(null);
         setNeedsName(false);
       }
     });
-    return unsub;
-  }, []);
+    return () => { unsub(); stopUserDocListener(); };
+  }, [startUserDocListener, stopUserDocListener]);
 
+  // ── Çıkış ──────────────────────────────────────────────────
   const logout = async () => {
-    await signOut(auth);
+    stopUserDocListener();
+    if (authUser?.isWW) {
+      sessionStorage.removeItem('ww_uid');
+      sessionStorage.removeItem('ww_nick');
+    } else {
+      await signOut(auth);
+    }
     setAuthUser(null);
     setUserDoc(null);
     setNeedsName(false);
     setView(VIEWS.HOME);
   };
 
-  const refreshUserDoc = async () => {
+  const refreshUserDoc = useCallback(async () => {
     if (!authUser) return;
-    const snap = await getDoc(doc(db, 'users', authUser.uid));
+    const uid = authUser.uid;
+    const snap = await getDoc(doc(db, 'users', uid));
     if (snap.exists()) {
-      const data = { id: authUser.uid, ...snap.data() };
+      const data = { id: uid, ...snap.data() };
       setUserDoc(data);
       if (data.equippedItems) lsSetEquipped(data.equippedItems);
     }
-  };
+  }, [authUser]);
 
   const saveUsername = async (name) => {
     await setDoc(doc(db, 'users', authUser.uid), { displayName: name }, { merge: true });
-    await refreshUserDoc();
     setNeedsName(false);
   };
-
-  const handleEquippedChange = useCallback((newEquipped) => {
-    lsSetEquipped(newEquipped);
-    if (!authUser) return;
-    if (saveEquippedTimerRef.current) clearTimeout(saveEquippedTimerRef.current);
-    saveEquippedTimerRef.current = setTimeout(async () => {
-      try {
-        await setDoc(doc(db, 'users', authUser.uid), { equippedItems: newEquipped }, { merge: true });
-        setUserDoc(prev => prev ? { ...prev, equippedItems: newEquipped } : prev);
-      } catch {}
-    }, 2000);
-  }, [authUser]);
 
   useEffect(() => {
     if (!authUser) return;
@@ -263,6 +360,7 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', flush);
   }, [authUser]);
 
+  // ── Render ─────────────────────────────────────────────────
   if (!configLoaded || authUser === undefined) return <LoadingScreen />;
   if (maintenance !== null && !userDoc?.isAdmin) return <MaintenanceBanner message={maintenance} />;
   if (userDoc?.isBanned) return <BannedScreen onLogout={logout} />;
@@ -271,26 +369,19 @@ export default function App() {
     user: authUser, userDoc, logout, refreshUserDoc,
     setView, VIEWS, itemsVersion,
   };
-  const showNav = !!authUser && view !== VIEWS.LOGIN && view !== VIEWS.ADMIN && view !== VIEWS.ROOM;
+  const showNav = !!authUser && view !== VIEWS.LOGIN && view !== VIEWS.ADMIN && view !== VIEWS.ROOM && view !== VIEWS.GAME_ROOM;
 
   return (
     <AuthContext.Provider value={ctx}>
       {needsName && <UsernameModal onSave={saveUsername} />}
       <div style={{ paddingBottom: showNav ? 60 : 0, minHeight:'100dvh', background:'#030712' }}>
-        {view === VIEWS.LOGIN    && <Login />}
-        {view === VIEWS.HOME     && <Home />}
-        {view === VIEWS.PROFILE  && <Profile />}
-        {view === VIEWS.SHOP     && <Shop />}
-        {view === VIEWS.ADMIN    && <Admin />}
-        {view === VIEWS.ROOM     && <Room />}
-        {view === VIEWS.WARDROBE && (
-          <Wardrobe
-            onEquippedChange={handleEquippedChange}
-            initialEquipped={lsGetEquipped() || userDoc?.equippedItems || null}
-            userDoc={userDoc}
-            coins={userDoc?.coins ?? null}
-          />
-        )}
+        {view === VIEWS.LOGIN     && <Login />}
+        {view === VIEWS.HOME      && <Home />}
+        {view === VIEWS.PROFILE   && <Profile />}
+        {view === VIEWS.SHOP      && <Shop />}
+        {view === VIEWS.ADMIN     && <Admin />}
+        {view === VIEWS.ROOM      && <Room />}
+        {view === VIEWS.GAME_ROOM && <GameRoom />}
       </div>
       {showNav && <BottomNav view={view} setView={setView} />}
     </AuthContext.Provider>

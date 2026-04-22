@@ -4,7 +4,7 @@ import { auth, provider, db } from './firebase';
 import { useAuth } from './App';
 import {
   doc, getDoc, setDoc, serverTimestamp, collection, query,
-  where, getDocs,
+  where, getDocs, increment, addDoc,
 } from 'firebase/firestore';
 
 const TAB = { GOOGLE: 'google', WW: 'ww' };
@@ -14,15 +14,35 @@ const WW_STEP = { FORM: 'form', VERIFY: 'verify' };
 const COOLDOWN_KEY = 'ww_reg_cooldown';
 const COOLDOWN_MS  = 10 * 60 * 1000;
 
-async function fetchWWBio(nickname) {
+const WW_API_HEADERS = { Authorization: 'Bot SkwmB22hkrioXrfrr18FyDKS2fURYBKXhY0ZoacrPmKOyMaZdnm2a0WVmq2AKzO2' };
+const WW_API_BASE = 'https://api.wolvesville.com';
+
+/**
+ * WW API: Oyuncu bilgilerini çek (biyografi + id + roses)
+ * Döner: { id, personalMessage, sentRoses, receivedRoses, rosesPrivate }
+ */
+async function fetchWWPlayer(nickname) {
   try {
     const res = await fetch(
-      `https://api.wolvesville.com/players/search?username=${encodeURIComponent(nickname)}`,
-      { headers: { Authorization: 'Bot SkwmB22hkrioXrfrr18FyDKS2fURYBKXhY0ZoacrPmKOyMaZdnm2a0WVmq2AKzO2' } }
+      `${WW_API_BASE}/players/search?username=${encodeURIComponent(nickname)}`,
+      { headers: WW_API_HEADERS }
     );
     if (!res.ok) return null;
     const data = await res.json();
-    return data?.personalMessage ?? null;
+    if (!data) return null;
+
+    // sentRoses / receivedRoses -1 ise gizli
+    const sentRoses     = data.sentRoses     ?? -1;
+    const receivedRoses = data.receivedRoses ?? -1;
+    const rosesPrivate  = sentRoses === -1 || receivedRoses === -1;
+
+    return {
+      id:             data.id        ?? null,
+      personalMessage: data.personalMessage ?? null,
+      sentRoses,
+      receivedRoses,
+      rosesPrivate,
+    };
   } catch {
     return null;
   }
@@ -167,6 +187,9 @@ function WWPanel({ setView, VIEWS }) {
   const [info, setInfo]   = useState(null);
   const [copied, setCopied] = useState(false);
 
+  // Doğrulama sırasında çekilen oyuncu bilgisi
+  const [playerData, setPlayerData] = useState(null);
+
   const [retryLeft, setRetryLeft] = useState(0);
   const retryRef = useRef(null);
   const [blocked, setBlocked] = useState(false);
@@ -255,7 +278,20 @@ function WWPanel({ setView, VIEWS }) {
         return;
       }
 
-      await setDoc(doc(db, 'users', userDocSnap.id), { lastLoginAt: serverTimestamp() }, { merge: true });
+      // Nick değişmiş olabilir — WW API'den güncel nick al
+      const player = await fetchWWPlayer(n);
+      const updateData = { lastLoginAt: serverTimestamp() };
+
+      if (player?.id && userData.ww.id !== player.id) {
+        // ID güncelle (aynı hesap farklı nick kullanıyor olabilir — ID sabit)
+        updateData['ww.id'] = player.id;
+      }
+      // Nick güncelle (büyük/küçük harf değişikliği vs.)
+      if (player) {
+        updateData['ww.username'] = n;
+      }
+
+      await setDoc(doc(db, 'users', userDocSnap.id), updateData, { merge: true });
 
       success = true;
       setInfo('✅ Giriş başarılı! Yönlendiriliyorsunuz...');
@@ -302,9 +338,9 @@ function WWPanel({ setView, VIEWS }) {
     setBusy(true);
 
     try {
-      const bio = await fetchWWBio(nick.trim());
+      const player = await fetchWWPlayer(nick.trim());
 
-      if (bio === null) {
+      if (player === null) {
         startRetryCountdown();
         setCode(generateCode());
         setError('Biyografi okunamadı. 1 dakika bekleyin, yeni kod üretilecek.');
@@ -312,7 +348,7 @@ function WWPanel({ setView, VIEWS }) {
       }
 
       const target = `wwkod:${code}`;
-      if (!bio.toLowerCase().includes(target.toLowerCase())) {
+      if (!player.personalMessage?.toLowerCase().includes(target.toLowerCase())) {
         const until = Date.now() + COOLDOWN_MS;
         localStorage.setItem(COOLDOWN_KEY, JSON.stringify({ until, code }));
         startBlockCountdown(COOLDOWN_MS);
@@ -322,23 +358,45 @@ function WWPanel({ setView, VIEWS }) {
         return;
       }
 
+      // Gül sayısı gizliyse uyar (hesap oluşturulacak ama gül geliri olmayabilir)
+      if (player.rosesPrivate) {
+        setPlayerData({ ...player, rosesPrivate: true });
+      } else {
+        setPlayerData(player);
+      }
+
       const uid = `ww_${nick.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
       const ref = doc(db, 'users', uid);
+
+      // Gül parası: gönderilen güller = 1 gül → 1 coin
+      const sentRoses     = player.rosesPrivate ? 0 : Math.max(0, player.sentRoses);
+      const receivedRoses = player.rosesPrivate ? 0 : Math.max(0, player.receivedRoses);
+      const roseCoins     = sentRoses; // gönderilen gül = coin
+      const totalCoins    = 500 + roseCoins;
 
       await setDoc(ref, {
         displayName: nick.trim(),
         authType: 'ww',
         ww: {
-          nick: nick.trim().toLowerCase(),
-          altNick: altNick.trim() || null,
-          pin: pin,
-          verifiedAt: serverTimestamp(),
+          nick:              nick.trim().toLowerCase(),
+          username:          nick.trim(),
+          altNick:           altNick.trim() || null,
+          id:                player.id ?? null,
+          pin:               pin,
+          verified:          true,
+          verifiedAt:        serverTimestamp(),
+          lastSentRoses:     sentRoses,
+          lastReceivedRoses: receivedRoses,
+          lastRoseUpdate:    serverTimestamp(),
+          rosesPrivate:      player.rosesPrivate,
         },
-        coins: 50, friendSlots: 3, friends: [],
-        isAnonymous: false, isBanned: false, isAdmin: false,
-        createdAt: serverTimestamp(), lastLoginAt: serverTimestamp(),
-        wardrobes: [], wardrobeSlots: 2, wardrobeHidden: false,
-        favorites: {}, favoriteSlots: 5,
+        // Başlangıç coini: 500 (bağlama bonusu) + gül parası
+        coins:          totalCoins,
+        friendSlots:    3, friends: [],
+        isAnonymous:    false, isBanned: false, isAdmin: false,
+        createdAt:      serverTimestamp(), lastLoginAt: serverTimestamp(),
+        wardrobes:      [], wardrobeSlots: 2, wardrobeHidden: false,
+        favorites:      {}, favoriteSlots: 5,
         radioFavorites: [],
         equippedItems: {
           bodyPaintSlug: 'skin-2', skinColor: 2,
@@ -349,12 +407,40 @@ function WWPanel({ setView, VIEWS }) {
         },
       });
 
+      // WW bağlama + kayıt bildirimi
+      await addDoc(collection(db, 'notifications'), {
+        userId:    uid,
+        type:      'ww_linked',
+        read:      false,
+        createdAt: serverTimestamp(),
+        data: {
+          message: `WW hesabın bağlandı! +500 🪙${roseCoins > 0 ? ` + ${roseCoins.toLocaleString()} 🪙 gül geliri` : ''} kazandın.`,
+          coinsEarned: totalCoins,
+        },
+      });
+
+      // Gül parası varsa ayrıca gül geliri bildirimi
+      if (roseCoins > 0) {
+        await addDoc(collection(db, 'notifications'), {
+          userId:    uid,
+          type:      'rose_income',
+          read:      false,
+          createdAt: serverTimestamp(),
+          data: {
+            sentRoses,
+            receivedRoses,
+            coinsEarned: roseCoins,
+            message: `${sentRoses.toLocaleString()} gülün ${roseCoins.toLocaleString()} 🪙 altına dönüştürüldü!`,
+          },
+        });
+      }
+
       success = true;
       setInfo('✅ Doğrulama başarılı! Yönlendiriliyorsunuz...');
       setTimeout(() => doLogin(uid, nick.trim()), 600);
 
-    } catch {
-      setError('Doğrulama sırasında hata oluştu.');
+    } catch (e) {
+      setError('Doğrulama sırasında hata oluştu: ' + e.message);
     } finally {
       if (!success) setBusy(false);
     }
@@ -440,6 +526,17 @@ function WWPanel({ setView, VIEWS }) {
           </span>
         </div>
 
+        {/* Kayıt modunda gül geliri hakkında bilgi */}
+        {!isLogin && (
+          <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.2)', display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+            <span style={{ fontSize: 16, flexShrink: 0 }}>🌹</span>
+            <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.6 }}>
+              Kayıt olurken gönderdiğin gül sayısı kadar <span style={{ color: '#fbbf24', fontWeight: 700 }}>🪙 altın</span> kazanırsın.
+              Gül istatistiklerini WW profilinde <strong style={{ color: '#e2e8f0' }}>herkese açık</strong> tutmalısın.
+            </p>
+          </div>
+        )}
+
         <button
           onClick={isLogin ? handleLoginSubmit : handleRegisterSubmit}
           disabled={busy || !isFormValid}
@@ -485,6 +582,16 @@ function WWPanel({ setView, VIEWS }) {
           '2. Wolvesville\'i aç → Profil → Biyografi bölümüne yapıştır.',
           '3. Bu uygulamaya geri dön ve "Doğrula" butonuna bas.',
         ].map((s, i) => <p key={i} style={{ fontSize: 12, color: '#64748b', margin: 0 }}>{s}</p>)}
+      </div>
+
+      {/* Gül gizliyse uyarı */}
+      <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.2)', display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+        <span style={{ fontSize: 14, flexShrink: 0 }}>🌹</span>
+        <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.5 }}>
+          Gül istatistiklerini <strong style={{ color: '#fbbf24' }}>herkese açık</strong> bırak!
+          Gizliyse gül gelirine sahip olamazsın.
+          (Profilin → Ayarlar → İstatistik Gizliliği)
+        </p>
       </div>
 
       <div style={{

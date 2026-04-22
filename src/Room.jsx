@@ -59,68 +59,165 @@ function Toast({ msg, ok }) {
   );
 }
 
-function CreateRoomModal({ onClose, onCreated, coins, userDoc, user }) {
-  const [isPrivate, setIsPrivate] = useState(false);
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const cost = isPrivate ? ROOM_COST_PRIVATE : ROOM_COST;
+/** 4 karakterli random oda kodu üretir: ör. "A3F9" */
+export function genRoomCode() {
+  return Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+
+export function ToggleRow({ icon, label, sublabel, active, onToggle, activeColor = '#7c3aed', activeBg = 'rgba(124,58,237,0.12)' }) {
+  return (
+    <button
+      onClick={onToggle}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 12,
+        padding: '12px 16px', borderRadius: 14, cursor: 'pointer', textAlign: 'left',
+        border: `2px solid ${active ? activeColor : 'rgba(255,255,255,0.08)'}`,
+        background: active ? activeBg : 'rgba(255,255,255,0.03)',
+      }}
+    >
+      <span style={{ fontSize: 20, flexShrink: 0 }}>{icon}</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <p style={{ fontSize: 13, fontWeight: 700, color: '#e2e8f0', marginBottom: sublabel ? 2 : 0 }}>{label}</p>
+        {sublabel && <p style={{ fontSize: 11, color: '#475569' }}>{sublabel}</p>}
+      </div>
+      {/* Toggle switch */}
+      <div style={{
+        width: 38, height: 22, borderRadius: 11, flexShrink: 0, position: 'relative',
+        background: active ? activeColor : 'rgba(255,255,255,0.1)',
+        transition: 'background 0.2s',
+      }}>
+        <div style={{
+          position: 'absolute', top: 3, left: active ? 19 : 3,
+          width: 16, height: 16, borderRadius: '50%', background: '#fff',
+          transition: 'left 0.2s', boxShadow: '0 1px 4px rgba(0,0,0,0.4)',
+        }} />
+      </div>
+    </button>
+  );
+}
+
+export function CreateRoomModal({ onClose, onCreated, coins, userDoc, user }) {
+  const [isPrivate, setIsPrivate]   = useState(false);
+  const [isHidden, setIsHidden]     = useState(false);
+  const [isAnon, setIsAnon]         = useState(false);   // kuran kişi gizlensin mi
+  const [password, setPassword]     = useState('');
+  const [roomName, setRoomName]     = useState('');
+  const [busy, setBusy]             = useState(false);
+  const [err, setErr]               = useState('');
+
+  const cost      = isPrivate ? ROOM_COST_PRIVATE : ROOM_COST;
   const canAfford = (coins ?? 0) >= cost;
+
   const create = async () => {
     if (!canAfford) { setErr(`Yetersiz altın (${cost} 🪙 gerekli)`); return; }
     if (isPrivate && password.trim().length < 4) { setErr('Şifre en az 4 karakter olmalı'); return; }
     setBusy(true);
     try {
+      const displayName = userDoc?.displayName || `user#${user.uid.slice(-4)}`;
+      // İsim girilmemişse random 4 karakterli kod
+      const finalName   = roomName.trim() || `#${genRoomCode()}`;
+      // Anonim modda ownerName yerine "Anonim" göster
+      const shownOwner  = isAnon ? 'Anonim' : displayName;
+
       const roomRef = await addDoc(collection(db, 'rooms'), {
-        ownerId: user.uid, ownerName: userDoc?.displayName || `user#${user.uid.slice(-4)}`,
+        ownerId: user.uid,
+        ownerName: displayName,       // gerçek isim her zaman saklanır (sunucu tarafı için)
+        ownerDisplayName: shownOwner, // listede gösterilecek isim
+        roomName: finalName,
+        isAnon,
         participantId: null, participantName: null,
-        isActive: true, isPrivate, passwordHash: isPrivate ? hashPassword(password.trim()) : null,
+        isActive: true, isPrivate, isHidden,
+        passwordHash: isPrivate ? hashPassword(password.trim()) : null,
         type: 'design', createdAt: serverTimestamp(), lastActivity: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'users', user.uid), { coins: (coins ?? 0) - cost });
+      await updateDoc(doc(db, 'users', user.uid), { coins: (coins ?? 0) - cost, activeRoomId: roomRef.id });
       onCreated(roomRef.id);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
+
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 420, background: '#13131f', borderRadius: '20px 20px 0 0', border: '1px solid rgba(255,255,255,0.1)', padding: '28px 24px 40px', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)', margin: '0 auto -8px' }} />
+      <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 420, background: '#13131f', borderRadius: '20px 20px 0 0', border: '1px solid rgba(255,255,255,0.1)', padding: '28px 24px 44px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)', margin: '0 auto -4px' }} />
         <p style={{ fontSize: 18, fontWeight: 800, color: '#e2e8f0', textAlign: 'center' }}>🎨 Oda Kur</p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {[{ val: false, label: 'Açık Oda', desc: `${ROOM_COST} 🪙`, icon: '🌐' }, { val: true, label: 'Şifreli Oda', desc: `${ROOM_COST_PRIVATE} 🪙`, icon: '🔒' }].map(opt => (
-            <button key={String(opt.val)} onClick={() => setIsPrivate(opt.val)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderRadius: 14, border: `2px solid ${isPrivate === opt.val ? '#7c3aed' : 'rgba(255,255,255,0.08)'}`, background: isPrivate === opt.val ? 'rgba(124,58,237,0.15)' : 'rgba(255,255,255,0.03)', cursor: 'pointer', textAlign: 'left' }}>
+
+        {/* ── Oda ismi ── */}
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '11px 14px', borderRadius: 12, border: '1.5px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.04)' }}>
+            <span style={{ fontSize: 15, color: '#475569' }}>🏷️</span>
+            <input
+              value={roomName}
+              onChange={e => { setRoomName(e.target.value.slice(0, 40)); setErr(''); }}
+              placeholder="Oda adı  (boş bırakırsan #KOD olur)"
+              style={{ flex: 1, background: 'none', border: 'none', color: '#e2e8f0', fontSize: 14, outline: 'none' }}
+            />
+            {roomName.length > 0 && (
+              <span style={{ fontSize: 10, color: '#334155' }}>{roomName.length}/40</span>
+            )}
+          </div>
+          {!roomName.trim() && (
+            <p style={{ fontSize: 10, color: '#334155', marginTop: 4, marginLeft: 4 }}>
+              Örn: <span style={{ color: '#475569', fontFamily: 'monospace' }}>#A3F9</span>
+            </p>
+          )}
+        </div>
+
+        {/* ── Oda tipi ── */}
+        <div style={{ display: 'flex', gap: 8 }}>
+          {[
+            { val: false, label: 'Açık', icon: '🌐', cost: ROOM_COST },
+            { val: true,  label: 'Şifreli', icon: '🔒', cost: ROOM_COST_PRIVATE },
+          ].map(opt => (
+            <button key={String(opt.val)} onClick={() => setIsPrivate(opt.val)}
+              style={{
+                flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+                padding: '12px 10px', borderRadius: 14, cursor: 'pointer',
+                border: `2px solid ${isPrivate === opt.val ? '#7c3aed' : 'rgba(255,255,255,0.08)'}`,
+                background: isPrivate === opt.val ? 'rgba(124,58,237,0.15)' : 'rgba(255,255,255,0.03)',
+              }}>
               <span style={{ fontSize: 22 }}>{opt.icon}</span>
-              <div style={{ flex: 1 }}><p style={{ fontSize: 13, fontWeight: 700, color: '#e2e8f0' }}>{opt.label}</p></div>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#fbbf24' }}>{opt.desc}</span>
+              <p style={{ fontSize: 12, fontWeight: 700, color: '#e2e8f0' }}>{opt.label}</p>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#fbbf24' }}>{opt.cost} 🪙</span>
             </button>
           ))}
         </div>
-        {isPrivate && <input value={password} onChange={e => { setPassword(e.target.value); setErr(''); }} placeholder="Şifre (min 4 karakter)" type="password" style={{ padding: '12px 14px', borderRadius: 12, border: `1.5px solid ${err ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.12)'}`, background: 'rgba(255,255,255,0.04)', color: '#e2e8f0', fontSize: 14, outline: 'none' }} />}
+
+        {isPrivate && (
+          <input value={password} onChange={e => { setPassword(e.target.value); setErr(''); }}
+            placeholder="Şifre (min 4 karakter)" type="password"
+            style={{ padding: '12px 14px', borderRadius: 12, border: `1.5px solid ${err ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.12)'}`, background: 'rgba(255,255,255,0.04)', color: '#e2e8f0', fontSize: 14, outline: 'none' }} />
+        )}
+
+        {/* ── Seçenekler ── */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <ToggleRow
+            icon="👁️‍🗨️" label="Listede Gizle"
+            sublabel="Sadece arama veya davet ile bulunabilir"
+            active={isHidden} onToggle={() => setIsHidden(h => !h)}
+            activeColor="#fbbf24" activeBg="rgba(251,191,36,0.08)"
+          />
+          <ToggleRow
+            icon="🥷" label="Anonim Ol"
+            sublabel="Kullanıcı adın listede gözükmez"
+            active={isAnon} onToggle={() => setIsAnon(a => !a)}
+            activeColor="#64748b" activeBg="rgba(100,116,139,0.1)"
+          />
+        </div>
+
         {err && <p style={{ fontSize: 12, color: '#f87171', textAlign: 'center' }}>{err}</p>}
+
+        {/* ── Altın ── */}
         <div style={{ background: 'rgba(234,179,8,0.08)', border: '1px solid rgba(234,179,8,0.2)', borderRadius: 12, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: 13, color: '#94a3b8' }}>Mevcut: <strong style={{ color: '#fbbf24' }}>🪙 {coins ?? 0}</strong></span>
-          <span style={{ fontSize: 13, color: canAfford ? '#4ade80' : '#f87171', fontWeight: 700 }}>{canAfford ? `Bakiye: 🪙 ${(coins ?? 0) - cost}` : 'Yetersiz altın'}</span>
+          <span style={{ fontSize: 13, color: canAfford ? '#4ade80' : '#f87171', fontWeight: 700 }}>
+            {canAfford ? `Kalan: 🪙 ${(coins ?? 0) - cost}` : 'Yetersiz altın'}
+          </span>
         </div>
-        <button onClick={create} disabled={busy || !canAfford} style={{ padding: '14px 0', borderRadius: 14, border: 'none', background: canAfford ? 'linear-gradient(135deg,#7c3aed,#a855f7)' : 'rgba(255,255,255,0.06)', color: canAfford ? '#fff' : '#334155', fontSize: 14, fontWeight: 700, cursor: canAfford ? 'pointer' : 'default', boxShadow: canAfford ? '0 4px 18px rgba(124,58,237,0.4)' : 'none' }}>
+
+        <button onClick={create} disabled={busy || !canAfford}
+          style={{ padding: '14px 0', borderRadius: 14, border: 'none', background: canAfford ? 'linear-gradient(135deg,#7c3aed,#a855f7)' : 'rgba(255,255,255,0.06)', color: canAfford ? '#fff' : '#334155', fontSize: 14, fontWeight: 700, cursor: canAfford ? 'pointer' : 'default', boxShadow: canAfford ? '0 4px 18px rgba(124,58,237,0.4)' : 'none' }}>
           {busy ? 'Oluşturuluyor…' : `Odayı Kur — ${cost} 🪙`}
         </button>
-      </div>
-    </div>
-  );
-}
-
-function PasswordModal({ onClose, onSubmit }) {
-  const [pw, setPw] = useState('');
-  const [err, setErr] = useState('');
-  return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9100, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 340, background: '#13131f', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 20, padding: '28px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0', textAlign: 'center' }}>🔒 Şifre Gir</p>
-        <input value={pw} onChange={e => { setPw(e.target.value); setErr(''); }} type="password" placeholder="Oda şifresi"
-          onKeyDown={e => e.key === 'Enter' && onSubmit(pw, setErr)}
-          style={{ padding: '12px 14px', borderRadius: 12, border: `1.5px solid ${err ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.12)'}`, background: 'rgba(255,255,255,0.04)', color: '#e2e8f0', fontSize: 14, outline: 'none' }} />
-        {err && <p style={{ fontSize: 12, color: '#f87171', textAlign: 'center' }}>{err}</p>}
-        <button onClick={() => onSubmit(pw, setErr)} style={{ padding: '12px 0', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#7c3aed,#a855f7)', color: '#fff', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>Gir →</button>
       </div>
     </div>
   );
@@ -144,7 +241,7 @@ function RadioComingSoon() {
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: '40px 24px' }}>
       <div style={{ width: 72, height: 72, borderRadius: 24, background: 'rgba(124,58,237,0.1)', border: '1px solid rgba(124,58,237,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32 }}>🎵</div>
-      <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.6, maxWidth: 260, textAlign: 'center' }}>radyoyu henüz yazamadım ikragomutanım.</p>
+      <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.6, maxWidth: 260, textAlign: 'center' }}>...</p>
     </div>
   );
 }
@@ -466,7 +563,9 @@ function RoomAdminTab({ roomId, roomData, myUid, myName, onClose }) {
   const sendInvite = async friendUid => {
     setInviting(friendUid);
     try {
-      await setDoc(doc(db, 'roomInvites', `${roomId}_${friendUid}`), { invitedUid: friendUid, inviterUid: myUid, inviterName: myName, roomId, accepted: false, invitedAt: serverTimestamp() });
+      // Düzeltme #4: roomName alanı eklendi — bildirim panelinde görünecek
+      const roomName = roomData?.roomName || `${myName}'nin Odası`;
+      await setDoc(doc(db, 'roomInvites', `${roomId}_${friendUid}`), { invitedUid: friendUid, inviterUid: myUid, inviterName: myName, roomId, roomName, accepted: false, invitedAt: serverTimestamp() });
       setInviteMsg({ uid: friendUid, ok: true });
     } catch { setInviteMsg({ uid: friendUid, ok: false }); }
     setInviting(null);
@@ -477,6 +576,7 @@ function RoomAdminTab({ roomId, roomData, myUid, myName, onClose }) {
     if (!roomData?.participantId) return;
     setBusy(true);
     try {
+      await updateDoc(doc(db, 'users', roomData.participantId), { activeRoomId: null }).catch(() => {});
       await updateDoc(doc(db, 'rooms', roomId), { participantId: null, participantName: null });
       await addDoc(collection(db, 'rooms', roomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${roomData.participantName || 'Katılımcı'} odadan çıkarıldı.`, createdAt: serverTimestamp() });
     } catch { }
@@ -485,13 +585,45 @@ function RoomAdminTab({ roomId, roomData, myUid, myName, onClose }) {
 
   const closeRoom = async () => {
     setBusy(true);
-    try { await updateDoc(doc(db, 'rooms', roomId), { isActive: false }); onClose(); } catch { }
+    try {
+      // Katılımcının activeRoomId'sini de temizle
+      if (roomData?.participantId) {
+        await updateDoc(doc(db, 'users', roomData.participantId), { activeRoomId: null }).catch(() => {});
+      }
+      await updateDoc(doc(db, 'rooms', roomId), { isActive: false });
+      onClose();
+    } catch { }
     setBusy(false);
+  };
+
+  const [editingName, setEditingName] = useState(false);
+  const [newRoomName, setNewRoomName] = useState(roomData?.roomName || '');
+  const saveRoomName = async () => {
+    if (!newRoomName.trim()) return;
+    try { await updateDoc(doc(db, 'rooms', roomId), { roomName: newRoomName.trim() }); setEditingName(false); } catch {}
   };
 
   return (
     <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto', flex: 1 }}>
       <p style={{ fontSize: 11, fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Oda Yönetimi</p>
+      {/* Oda ismi düzenle */}
+      <div style={{ background: 'rgba(124,58,237,0.05)', border: '1px solid rgba(124,58,237,0.2)', borderRadius: 14, padding: '12px 14px' }}>
+        <p style={{ fontSize: 11, fontWeight: 700, color: '#a78bfa', marginBottom: 8 }}>🏷️ Oda Adı</p>
+        {editingName ? (
+          <div style={{ display: 'flex', gap: 7 }}>
+            <input value={newRoomName} onChange={e => setNewRoomName(e.target.value.slice(0, 40))}
+              style={{ flex: 1, padding: '8px 10px', borderRadius: 9, border: '1px solid rgba(124,58,237,0.4)', background: 'rgba(255,255,255,0.04)', color: '#e2e8f0', fontSize: 12, outline: 'none' }} />
+            <button onClick={saveRoomName} style={{ padding: '8px 12px', borderRadius: 9, border: 'none', background: '#7c3aed', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>✓</button>
+            <button onClick={() => setEditingName(false)} style={{ padding: '8px 10px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.1)', background: 'none', color: '#64748b', fontSize: 11, cursor: 'pointer' }}>✕</button>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ flex: 1, fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>{roomData?.roomName || 'İsimsiz Oda'}</span>
+            <button onClick={() => { setNewRoomName(roomData?.roomName || ''); setEditingName(true); }}
+              style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(124,58,237,0.3)', background: 'rgba(124,58,237,0.1)', color: '#a78bfa', fontSize: 11, cursor: 'pointer' }}>Düzenle</button>
+          </div>
+        )}
+      </div>
       <div style={{ background: 'rgba(124,58,237,0.05)', border: '1px solid rgba(124,58,237,0.2)', borderRadius: 14, padding: '12px 14px' }}>
         <p style={{ fontSize: 11, fontWeight: 700, color: '#a78bfa', marginBottom: 10 }}>👫 Arkadaş Davet Et</p>
         {friends.length === 0 ? <p style={{ fontSize: 11, color: '#334155' }}>Arkadaş listesi boş</p> : friends.map(f => (
@@ -539,7 +671,10 @@ export default function Room() {
   const [backgrounds, setBackgrounds] = useState([]);
   const [itemsReady, setItemsReady] = useState(false);
 
-  const [activeRoomId, setActiveRoomId] = useState(() => sessionStorage.getItem('ww_room') || null);
+  // ww_join_room varsa henüz ww_room yoktur — activeRoomId'yi hemen set et ki loading ekranı görünsün
+  const [activeRoomId, setActiveRoomId] = useState(() => {
+    return sessionStorage.getItem('ww_room') || sessionStorage.getItem('ww_join_room') || null;
+  });
   const [roomData, setRoomData] = useState(null);
   const [roomBg, setRoomBg] = useState({ bg: null, bgMode: 'night', bgColor: '#0a0a14', bgImageUrl: null });
 
@@ -584,15 +719,25 @@ export default function Room() {
 
   /* equipped değişince history'ye ekle — ama sadece WardrobeEditor'dan gelen değişiklikler */
   const equippedSaveTimer = useRef(null);
+  const userEquippedSaveTimer = useRef(null); // users/{uid}/equippedItems için ayrı timer
 
   const handleMyEquippedChange = useCallback(eq => {
     setMyEquipped(eq);
 
-    /* 1sn debounce ile Firestore'a kaydet */
+    /* 1sn debounce — rooms/{id}/equipped/{uid} (oda içi görünüm) */
     if (equippedSaveTimer.current) clearTimeout(equippedSaveTimer.current);
     equippedSaveTimer.current = setTimeout(() => {
       writeMyEquippedRef.current?.(eq);
     }, 1000);
+
+    /* 5sn debounce — users/{uid}/equippedItems (ana sayfa & gardrob avatarı) max 10sn gecikme */
+    if (userEquippedSaveTimer.current) clearTimeout(userEquippedSaveTimer.current);
+    userEquippedSaveTimer.current = setTimeout(async () => {
+      if (!user?.uid) return;
+      try {
+        await setDoc(doc(db, 'users', user.uid), { equippedItems: eq }, { merge: true });
+      } catch {}
+    }, 5000);
 
     /* history */
     const cur = histRef.current;
@@ -619,11 +764,7 @@ export default function Room() {
   const writeMyEquippedRef = useRef(null);
 
   const [focusedSide, setFocusedSide] = useState('me');
-  const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [pwModalOpen, setPwModalOpen] = useState(false);
-  const [joiningRoomId, setJoiningRoomId] = useState(null);
   const [toast, setToast] = useState(null);
-  const [publicRooms, setPublicRooms] = useState([]);
   const [unreadChat, setUnreadChat] = useState(0);
   const [lastMsgBubbles, setLastMsgBubbles] = useState({ owner: null, participant: null });
   const lastSeenMsgIdRef = useRef(null);
@@ -642,7 +783,8 @@ export default function Room() {
 
   const isOwner = roomData?.ownerId === user?.uid;
   const isParticipant = roomData?.participantId === user?.uid;
-  const inRoom = !!(activeRoomId && (isOwner || isParticipant));
+  // roomData henüz yüklenmediyse (null) ama activeRoomId varsa → bağlanıyoruz, inRoom=true (loading göster)
+  const inRoom = !!(activeRoomId && (isOwner || isParticipant || roomData === null));
   const otherUid = isOwner ? roomData?.participantId : roomData?.ownerId;
   const myName = userDoc?.displayName || `user#${user?.uid?.slice(-4)}`;
 
@@ -657,6 +799,12 @@ export default function Room() {
 
   /* writeMyEquippedRef güncel kalmalı */
   useEffect(() => { writeMyEquippedRef.current = writeMyEquipped; }, [writeMyEquipped]);
+
+  /* users/{uid}/equippedItems sync — ana sayfa & gardrob avatarı (undo/redo için de) */
+  const syncUserEquipped = useCallback(async (eq) => {
+    if (!user?.uid) return;
+    try { await setDoc(doc(db, 'users', user.uid), { equippedItems: eq }, { merge: true }); } catch {}
+  }, [user?.uid]);
 
   const cleanupEquipped = useCallback(async () => {
     if (!activeRoomId || !user?.uid) return;
@@ -675,38 +823,54 @@ export default function Room() {
     }).catch(() => { });
   }, [itemsVersion]);
 
-  /* ── Açık odalar ── */
-  useEffect(() => {
-    if (inRoom) return;
-    let unsub = null, cancelled = false;
-    const t = setTimeout(() => {
-      if (cancelled) return;
-      const q = query(collection(db, 'rooms'), where('isActive', '==', true), limit(30));
-      unsub = onSnapshot(q, snap => {
-        const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        setPublicRooms(all.filter(r => !r.participantId).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
-      }, () => { });
-    }, 0);
-    return () => { cancelled = true; clearTimeout(t); if (unsub) unsub(); };
-  }, [inRoom]);
-
   /* ── Oda verisi ── */
+  const roomConfirmedRef = useRef(false); // en az 1 kez owner/participant olarak doğrulandık mı
+  const joiningRef = useRef(false);       // joinRoom transaction devam ediyor mu
+
   useEffect(() => {
-    if (!activeRoomId) { setRoomData(null); return; }
+    if (!activeRoomId) { setRoomData(null); roomConfirmedRef.current = false; return; }
+    roomConfirmedRef.current = false;
     return guardedSnapshot(
       () => doc(db, 'rooms', activeRoomId),
-      snap => {
+      async snap => {
         if (!snap.exists() || !snap.data().isActive) {
+          if (user?.uid) updateDoc(doc(db, 'users', user.uid), { activeRoomId: null }).catch(() => {});
           sessionStorage.removeItem('ww_room'); sessionStorage.removeItem('ww_join_room');
           equippedInitRef.current = false;
+          roomConfirmedRef.current = false;
           setActiveRoomId(null); setRoomData(null);
-          showToast('Oda kapandı', false);
+          showToast('Oda kapandı 🔒', false);
+          setView(VIEWS.HOME);
           return;
         }
-        setRoomData({ id: snap.id, ...snap.data() });
+        const rd = { id: snap.id, ...snap.data() };
+        const iAmOwner = rd.ownerId === user?.uid;
+        const iAmParticipant = rd.participantId === user?.uid;
+
+        if (iAmOwner || iAmParticipant) {
+          roomConfirmedRef.current = true;
+          setRoomData(rd);
+          return;
+        }
+
+        // Ne owner ne participant —
+        // join devam ediyorsa veya henüz hiç doğrulanmadıysa: kick etme, bekle
+        if (joiningRef.current || !roomConfirmedRef.current) {
+          setRoomData(rd);
+          return;
+        }
+
+        // Daha önce doğrulanmıştık, artık değiliz → atıldık
+        if (user?.uid) updateDoc(doc(db, 'users', user.uid), { activeRoomId: null }).catch(() => {});
+        sessionStorage.removeItem('ww_room'); sessionStorage.removeItem('ww_join_room');
+        equippedInitRef.current = false;
+        roomConfirmedRef.current = false;
+        setActiveRoomId(null); setRoomData(null);
+        showToast('Odadan çıkarıldın 👢', false);
+        setView(VIEWS.HOME);
       },
     );
-  }, [activeRoomId]);
+  }, [activeRoomId, user?.uid, setView]); // eslint-disable-line
 
   /* ── Karşı taraf equipped ── */
   useEffect(() => {
@@ -755,7 +919,13 @@ export default function Room() {
   useEffect(() => {
     if (!activeRoomId || !user?.uid) return;
     const writePresence = async (online = true) => {
-      try { await setDoc(doc(db, 'rooms', activeRoomId, 'presence', user.uid), { online, lastSeen: serverTimestamp() }, { merge: true }); } catch { }
+      try {
+        await setDoc(doc(db, 'rooms', activeRoomId, 'presence', user.uid), { online, lastSeen: serverTimestamp() }, { merge: true });
+        // Düzeltme #7: Owner aktifken lastActivity güncelle — Cloud Function için stale oda tespiti
+        if (online) {
+          await updateDoc(doc(db, 'rooms', activeRoomId), { lastActivity: serverTimestamp() }).catch(() => {});
+        }
+      } catch { }
     };
     writePresence(true);
     heartbeatRef.current = setInterval(() => writePresence(true), HEARTBEAT_MS);
@@ -776,7 +946,8 @@ export default function Room() {
     const eq = histRef.current[ni];
     setMyEquipped(eq);
     writeMyEquipped(eq);
-  }, [writeMyEquipped]);
+    syncUserEquipped(eq); // ana sayfa avatarını güncelle
+  }, [writeMyEquipped, syncUserEquipped]);
 
   const redo = useCallback(() => {
     const idx = histIdxRef.current;
@@ -788,7 +959,8 @@ export default function Room() {
     const eq = histRef.current[ni];
     setMyEquipped(eq);
     writeMyEquipped(eq);
-  }, [writeMyEquipped]);
+    syncUserEquipped(eq); // ana sayfa avatarını güncelle
+  }, [writeMyEquipped, syncUserEquipped]);
 
   /* ── Item sohbete gönder (long press) ── */
   const handleSuggestToOther = useCallback(async (itemSlot, itemId, itemSlug, slotLabel) => {
@@ -932,116 +1104,172 @@ export default function Room() {
   }, [writeMyEquipped, showToast]);
 
   /* ── Oda oluştur/katıl/ayrıl ── */
+
+  // Kullanıcının başka aktif odası var mı kontrol et
+  const checkAlreadyInRoom = useCallback(async () => {
+    if (!user?.uid) return null;
+    try {
+      const snap = await getDoc(doc(db, 'users', user.uid));
+      if (!snap.exists()) return null;
+      const existingRoomId = snap.data().activeRoomId;
+      if (!existingRoomId) return null;
+      const roomSnap = await getDoc(doc(db, 'rooms', existingRoomId));
+      if (!roomSnap.exists() || !roomSnap.data().isActive) {
+        await updateDoc(doc(db, 'users', user.uid), { activeRoomId: null });
+        return null;
+      }
+      const rd = roomSnap.data();
+      if (rd.ownerId !== user.uid && rd.participantId !== user.uid) {
+        await updateDoc(doc(db, 'users', user.uid), { activeRoomId: null });
+        return null;
+      }
+      return existingRoomId;
+    } catch { return null; }
+  }, [user?.uid]);
+
   const handleRoomCreated = async roomId => {
-    setCreateModalOpen(false);
     sessionStorage.setItem('ww_room', roomId);
     setActiveRoomId(roomId);
     await setDoc(doc(db, 'rooms', roomId, 'equipped', user.uid), myEquipped, { merge: true });
+    await updateDoc(doc(db, 'users', user.uid), { activeRoomId: roomId });
     await refreshUserDoc();
     showToast('Oda oluşturuldu! 🎨');
   };
 
   const joinRoom = async (room, passwordInput = null) => {
     if (!user) return;
-    if (room.ownerId === user.uid) { sessionStorage.setItem('ww_room', room.id); setActiveRoomId(room.id); return; }
-    if (room.isPrivate) {
-      if (!passwordInput) { setJoiningRoomId(room.id); setPwModalOpen(true); return; }
+
+    // Kendi odana geri dönüyorsan sadece aç
+    if (room.ownerId === user.uid || room.participantId === user.uid) {
+      sessionStorage.setItem('ww_room', room.id);
+      setActiveRoomId(room.id);
+      try { await updateDoc(doc(db, 'users', user.uid), { activeRoomId: room.id }); } catch { }
+      return;
+    }
+
+    // Başka odada mısın?
+    const existingId = await checkAlreadyInRoom();
+    if (existingId && existingId !== room.id) {
+      showToast('Önce mevcut odandan çıkmalısın!', false);
+      // ww_join_room'dan geldiyse activeRoomId'yi temizle
+      if (!sessionStorage.getItem('ww_room')) setActiveRoomId(null);
+      setView(VIEWS.HOME);
+      return;
+    }
+
+    // Şifre — '__verified__' sentinel: dışarıda zaten doğrulandı
+    if (room.isPrivate && passwordInput !== '__verified__') {
+      if (!passwordInput) {
+        if (!sessionStorage.getItem('ww_room')) setActiveRoomId(null);
+        return;
+      }
       if (hashPassword(passwordInput) !== room.passwordHash) return 'wrong';
     }
+
+    joiningRef.current = true;
     try {
       const roomRef = doc(db, 'rooms', room.id);
       await runTransaction(db, async tx => {
         const snap = await tx.get(roomRef);
-        if (!snap.exists() || !snap.data().isActive) throw new Error('Oda mevcut değil');
+        if (!snap.exists() || !snap.data().isActive) throw new Error('Oda kopuk');
         if (snap.data().participantId) throw new Error('ODA_DOLU');
         tx.update(roomRef, { participantId: user.uid, participantName: myName, joinedAt: serverTimestamp() });
       });
       await setDoc(doc(db, 'rooms', room.id, 'equipped', user.uid), myEquipped, { merge: true });
+      await updateDoc(doc(db, 'users', user.uid), { activeRoomId: room.id });
       sessionStorage.setItem('ww_room', room.id);
       setActiveRoomId(room.id);
       showToast('Odaya katıldın! 🎨');
     } catch (e) {
-      if (e.message === 'ODA_DOLU') showToast('Oda doldu, başka birisi girdi 😔', false); else showToast(e.message, false);
+      joiningRef.current = false;
+      // Join başarısız → activeRoomId'yi temizle, HOME'a dön
+      if (!sessionStorage.getItem('ww_room')) setActiveRoomId(null);
+      if (e.message === 'ODA_DOLU') showToast('Oda dolu 😔', false);
+      else if (e.message === 'Oda kopuk') showToast('Oda kapanmış 🔒', false);
+      else showToast(e.message || 'Katılım başarısız', false);
+      setView(VIEWS.HOME);
+      return;
     }
+    // Transaction bittikten 2sn sonra joiningRef'i kapat (snapshot race condition için)
+    setTimeout(() => { joiningRef.current = false; }, 2000);
   };
 
+  // Davet / liste ile odaya katıl — sessionStorage sinyali
   useEffect(() => {
     const joinId = sessionStorage.getItem('ww_join_room');
-    if (inRoom || !joinId || !user) return;
+    if (!joinId || !user?.uid) return;
+    // ww_room zaten set ise (kendi odamız) atla
+    if (sessionStorage.getItem('ww_room')) { sessionStorage.removeItem('ww_join_room'); return; }
+
     sessionStorage.removeItem('ww_join_room');
-    getDoc(doc(db, 'rooms', joinId)).then(snap => {
-      if (!snap.exists() || !snap.data().isActive) { showToast('Oda artık mevcut değil', false); return; }
-      joinRoom({ id: snap.id, ...snap.data() });
-    }).catch(() => { });
-  }, [user, inRoom]);
+    getDoc(doc(db, 'rooms', joinId)).then(async snap => {
+      if (!snap.exists() || !snap.data().isActive) {
+        showToast('Oda artık mevcut değil 🔒', false);
+        setActiveRoomId(null); setView(VIEWS.HOME); return;
+      }
+      const rd = snap.data();
+      if (rd.participantId && rd.participantId !== user.uid) {
+        showToast('Oda dolu 🔒', false);
+        setActiveRoomId(null); setView(VIEWS.HOME); return;
+      }
+      const existingId = await checkAlreadyInRoom();
+      if (existingId && existingId !== joinId) {
+        showToast('Önce mevcut odandan çıkmalısın!', false);
+        setActiveRoomId(null); setView(VIEWS.HOME); return;
+      }
+      await joinRoom({ id: snap.id, ...rd }, '__verified__');
+    }).catch(() => { setActiveRoomId(null); setView(VIEWS.HOME); });
+  }, [user?.uid]); // eslint-disable-line
 
   const leaveRoom = useCallback(async () => {
     if (!activeRoomId || !user?.uid) return;
     try {
       const snap = await getDoc(doc(db, 'rooms', activeRoomId));
-      if (!snap.exists()) { sessionStorage.removeItem('ww_room'); setActiveRoomId(null); setView(VIEWS.HOME); return; }
+      if (!snap.exists()) {
+        sessionStorage.removeItem('ww_room');
+        await updateDoc(doc(db, 'users', user.uid), { activeRoomId: null }).catch(() => {});
+        setActiveRoomId(null); setView(VIEWS.HOME); return;
+      }
       const d = snap.data();
       if (d.ownerId === user.uid) {
         if (d.participantId) {
-          await updateDoc(doc(db, 'rooms', activeRoomId), { ownerId: d.participantId, ownerName: d.participantName, participantId: null, participantName: null });
-          await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı terk etti.`, createdAt: serverTimestamp() });
+          // Owner çıkıyor, katılımcı var: odayı kapat (2 kişiden 1 kalmamalı, owner gittiğinde kapat)
+          await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false });
+          await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı kapattı.`, createdAt: serverTimestamp() });
         } else {
-          await updateDoc(doc(db, 'rooms', activeRoomId), { ownerId: null, ownerName: null });
+          // Owner tek başına, odayı kapat
+          await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false });
         }
       } else {
-        await updateDoc(doc(db, 'rooms', activeRoomId), { participantId: null, participantName: null });
+        // Katılımcı çıkıyor: odadan sil, oda sahibi yalnız kalır
+        // Düzeltme #7: lastActivity güncelleniyor — Cloud Function "son heartbeat > 2dk" mantığı için
+        await updateDoc(doc(db, 'rooms', activeRoomId), { participantId: null, participantName: null, lastActivity: serverTimestamp() });
         await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı terk etti.`, createdAt: serverTimestamp() });
       }
       await setDoc(doc(db, 'rooms', activeRoomId, 'presence', user.uid), { online: false, lastSeen: serverTimestamp() }, { merge: true });
       await cleanupEquipped();
+      await updateDoc(doc(db, 'users', user.uid), { activeRoomId: null }).catch(() => {});
     } catch { }
     sessionStorage.removeItem('ww_room'); sessionStorage.removeItem('ww_join_room');
     equippedInitRef.current = false;
+    joiningRef.current = false;
+    roomConfirmedRef.current = false;
     setActiveRoomId(null); setRoomData(null); setView(VIEWS.HOME);
   }, [activeRoomId, user?.uid, myName, setView, VIEWS, cleanupEquipped]);
 
-  /* ────────────────── ODA LİSTESİ ────────────────── */
-  if (!inRoom || !activeRoomId) {
+  // activeRoomId var ama roomData henüz yüklenmediyse loading göster (karanlık ekran önleme)
+  if (activeRoomId && !roomData) {
     return (
-      <div style={{ minHeight: '100dvh', background: '#030712', display: 'flex', flexDirection: 'column', color: '#e2e8f0', overscrollBehavior: 'none' }}>
-        {toast && <Toast {...toast} />}
-        {createModalOpen && <CreateRoomModal onClose={() => setCreateModalOpen(false)} onCreated={handleRoomCreated} coins={userDoc?.coins ?? 0} userDoc={userDoc} user={user} />}
-        {pwModalOpen && <PasswordModal onClose={() => { setPwModalOpen(false); setJoiningRoomId(null); }} onSubmit={async (pw, setErr) => {
-          const room = publicRooms.find(r => r.id === joiningRoomId);
-          if (!room) return;
-          const result = await joinRoom(room, pw);
-          if (result === 'wrong') setErr('Yanlış şifre'); else setPwModalOpen(false);
-        }} />}
-        <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
-          <p style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0' }}>🎨 Odalar</p>
-          <button onClick={() => setCreateModalOpen(true)} style={{ padding: '8px 16px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#7c3aed,#a855f7)', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>+ Oda Kur</button>
-        </div>
-        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', overscrollBehavior: 'none' }}>
-          {publicRooms.length === 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, paddingTop: 60, opacity: 0.45 }}>
-              <p style={{ fontSize: 13, color: '#334155', textAlign: 'center' }}>Açık oda yok. İlk odayı sen kur!</p>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {publicRooms.map(r => (
-                <div key={r.id} onClick={() => joinRoom(r)} style={{ padding: '12px 14px', borderRadius: 16, background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', display: 'flex', alignItems: 'center', gap: 11, cursor: 'pointer' }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontSize: 13, fontWeight: 700, color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginBottom: 2 }}>{r.ownerName || `Oda #${r.id?.slice(0, 6)}`}</p>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <div style={{ width: 6, height: 6, borderRadius: '50%', background: '#4ade80' }} />
-                      <span style={{ fontSize: 10, color: '#475569' }}>Açık</span>
-                      {r.isPrivate && <span style={{ fontSize: 9, padding: '1px 6px', borderRadius: 20, background: 'rgba(100,116,139,0.15)', color: '#64748b' }}>🔒 Şifreli</span>}
-                    </div>
-                  </div>
-                  <span style={{ fontSize: 11, color: '#a78bfa', fontWeight: 700 }}>Katıl →</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      <div style={{ height: '100dvh', background: '#07070f', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+        <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+        <div style={{ width: 24, height: 24, borderRadius: '50%', border: '3px solid rgba(124,58,237,0.2)', borderTopColor: '#7c3aed', animation: 'spin 0.8s linear infinite' }} />
+        <span style={{ fontSize: 13, color: '#475569' }}>Odaya bağlanılıyor…</span>
       </div>
     );
   }
+
+  // Odada değilsek null döndür — Home.jsx yönetir
+  if (!inRoom || !activeRoomId) return null;
 
   /* ────────────────── ODA İÇİ ────────────────── */
   const ownerName = roomData?.ownerName || 'Kurucu';

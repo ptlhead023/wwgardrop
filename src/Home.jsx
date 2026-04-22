@@ -1,15 +1,85 @@
 import { useEffect, useState } from 'react';
-import { collection, query, where, orderBy, limit, onSnapshot, addDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, limit, onSnapshot, addDoc, updateDoc, doc, getDoc, serverTimestamp, deleteDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { useAuth } from './App';
 import AvatarRender from './AvatarRender';
 import { loadItems } from './ItemCache';
 import { buildSlugMap } from './utils';
 import { NotificationBell } from './Notifications';
-import { RoomBanner } from './Room';
+import { RoomBanner, CreateRoomModal } from './Room';
+import { GameRoomBanner, CreateGameRoomModal, hashGamePassword } from './GameRoom';
 
-const ROOM_COST = 10;
-const ROOM_COST_PRIVATE = 25;
+/* ─── Şifre ile katılım modalı (design odaları) ─── */
+function PasswordModal({ room, onClose, onJoin }) {
+  const [pw, setPw]   = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const tryJoin = async () => {
+    if (!pw.trim()) { setErr('Şifre boş olamaz'); return; }
+    setBusy(true);
+    const result = await onJoin(room, pw);
+    if (result === 'wrong') { setErr('Yanlış şifre'); setBusy(false); }
+  };
+
+  return (
+    <div onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9100, background:'rgba(0,0,0,0.8)', backdropFilter:'blur(6px)', display:'flex', alignItems:'center', justifyContent:'center', padding:20 }}>
+      <div onClick={e => e.stopPropagation()} style={{ width:'100%', maxWidth:320, background:'#13131f', border:'1px solid rgba(255,255,255,0.1)', borderRadius:20, padding:'28px 22px', display:'flex', flexDirection:'column', gap:14 }}>
+        <p style={{ fontSize:16, fontWeight:800, color:'#e2e8f0', textAlign:'center' }}>🔒 Şifre Gir</p>
+        <p style={{ fontSize:12, color:'#475569', textAlign:'center', marginTop:-8 }}>
+          <strong style={{ color:'#a78bfa' }}>{room.roomName || `#${room.id?.slice(0,4).toUpperCase()}`}</strong> odasına katılmak için
+        </p>
+        <input
+          value={pw} onChange={e => { setPw(e.target.value); setErr(''); }}
+          type="password" placeholder="Oda şifresi" autoFocus
+          onKeyDown={e => e.key === 'Enter' && tryJoin()}
+          style={{ padding:'12px 14px', borderRadius:12, border:`1.5px solid ${err ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.12)'}`, background:'rgba(255,255,255,0.04)', color:'#e2e8f0', fontSize:14, outline:'none' }}
+        />
+        {err && <p style={{ fontSize:11, color:'#f87171', textAlign:'center' }}>{err}</p>}
+        <button onClick={tryJoin} disabled={busy}
+          style={{ padding:'12px 0', borderRadius:12, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:14, fontWeight:700, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.7 : 1 }}>
+          {busy ? '…' : 'Gir →'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Oyun odası şifre modalı ─── */
+function GamePasswordModal({ room, onClose, onJoin }) {
+  const [pw, setPw]   = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const tryJoin = async () => {
+    if (!pw.trim()) { setErr('Şifre boş olamaz'); return; }
+    setBusy(true);
+    const result = await onJoin(room, pw);
+    if (result === 'wrong') { setErr('Yanlış şifre'); setBusy(false); }
+  };
+
+  return (
+    <div onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9100, background:'rgba(0,0,0,0.8)', backdropFilter:'blur(6px)', display:'flex', alignItems:'center', justifyContent:'center', padding:20 }}>
+      <div onClick={e => e.stopPropagation()} style={{ width:'100%', maxWidth:320, background:'#13131f', border:'1px solid rgba(255,255,255,0.1)', borderRadius:20, padding:'28px 22px', display:'flex', flexDirection:'column', gap:14 }}>
+        <p style={{ fontSize:16, fontWeight:800, color:'#e2e8f0', textAlign:'center' }}>🔒 Oyun Odası Şifresi</p>
+        <p style={{ fontSize:12, color:'#475569', textAlign:'center', marginTop:-8 }}>
+          <strong style={{ color:'#a78bfa' }}>{room.roomName || `#${room.id?.slice(0,4).toUpperCase()}`}</strong>
+        </p>
+        <input
+          value={pw} onChange={e => { setPw(e.target.value); setErr(''); }}
+          type="password" placeholder="Şifre" autoFocus
+          onKeyDown={e => e.key === 'Enter' && tryJoin()}
+          style={{ padding:'12px 14px', borderRadius:12, border:`1.5px solid ${err ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.12)'}`, background:'rgba(255,255,255,0.04)', color:'#e2e8f0', fontSize:14, outline:'none' }}
+        />
+        {err && <p style={{ fontSize:11, color:'#f87171', textAlign:'center' }}>{err}</p>}
+        <button onClick={tryJoin} disabled={busy}
+          style={{ padding:'12px 0', borderRadius:12, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:14, fontWeight:700, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.7 : 1 }}>
+          {busy ? '…' : 'Gir →'}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function hashPw(pw) {
   let h = 0;
@@ -17,118 +87,28 @@ function hashPw(pw) {
   return h.toString(16);
 }
 
-function CreateRoomModal({ onClose, onCreated, coins, userDoc, user }) {
-  const [isPrivate, setIsPrivate] = useState(false);
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const cost = isPrivate ? ROOM_COST_PRIVATE : ROOM_COST;
-  const canAfford = (coins ?? 0) >= cost;
-
-  const create = async () => {
-    if (!canAfford) { setErr(`Yetersiz altın (${cost} 🪙)`); return; }
-    if (isPrivate && password.trim().length < 4) { setErr('Şifre en az 4 karakter'); return; }
-    setBusy(true);
-    try {
-      const ref = await addDoc(collection(db, 'rooms'), {
-        ownerId: user.uid,
-        ownerName: userDoc?.displayName || `user#${user.uid.slice(-4)}`,
-        participantId: null, participantName: null,
-        isActive: true, isPrivate,
-        passwordHash: isPrivate ? hashPw(password.trim()) : null,
-        type: 'design',
-        createdAt: serverTimestamp(), lastActivity: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'users', user.uid), { coins: (coins ?? 0) - cost });
-      onCreated(ref.id);
-    } catch (e) { setErr(e.message); setBusy(false); }
-  };
-
-  return (
-    <div onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9000, background:'rgba(0,0,0,0.75)', backdropFilter:'blur(6px)', display:'flex', alignItems:'flex-end', justifyContent:'center' }}>
-      <div onClick={e => e.stopPropagation()} style={{ width:'100%', maxWidth:420, background:'#13131f', borderRadius:'20px 20px 0 0', border:'1px solid rgba(255,255,255,0.1)', padding:'26px 22px 40px', display:'flex', flexDirection:'column', gap:14 }}>
-        <div style={{ width:36, height:4, borderRadius:2, background:'rgba(255,255,255,0.15)', margin:'0 auto -4px' }} />
-        <p style={{ fontSize:17, fontWeight:800, color:'#e2e8f0', textAlign:'center' }}>🎨 Oda Kur</p>
-        <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
-          {[{val:false,label:'Açık Oda',desc:`${ROOM_COST} 🪙`,icon:'🌐'},{val:true,label:'Şifreli Oda',desc:`${ROOM_COST_PRIVATE} 🪙`,icon:'🔒'}].map(opt => (
-            <button key={String(opt.val)} onClick={() => setIsPrivate(opt.val)}
-              style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 15px', borderRadius:13, border:`2px solid ${isPrivate===opt.val?'#7c3aed':'rgba(255,255,255,0.08)'}`, background:isPrivate===opt.val?'rgba(124,58,237,0.15)':'rgba(255,255,255,0.03)', cursor:'pointer', textAlign:'left' }}>
-              <span style={{ fontSize:20 }}>{opt.icon}</span>
-              <p style={{ flex:1, fontSize:13, fontWeight:700, color:'#e2e8f0' }}>{opt.label}</p>
-              <span style={{ fontSize:13, fontWeight:700, color:'#fbbf24' }}>{opt.desc}</span>
-            </button>
-          ))}
-        </div>
-        {isPrivate && (
-          <input value={password} onChange={e => { setPassword(e.target.value); setErr(''); }}
-            placeholder="Şifre (min 4 karakter)" type="password"
-            style={{ padding:'11px 13px', borderRadius:12, border:`1.5px solid ${err?'rgba(239,68,68,0.5)':'rgba(255,255,255,0.12)'}`, background:'rgba(255,255,255,0.04)', color:'#e2e8f0', fontSize:14, outline:'none' }} />
-        )}
-        {err && <p style={{ fontSize:12, color:'#f87171', textAlign:'center' }}>{err}</p>}
-        <div style={{ background:'rgba(234,179,8,0.08)', border:'1px solid rgba(234,179,8,0.2)', borderRadius:11, padding:'9px 13px', display:'flex', justifyContent:'space-between' }}>
-          <span style={{ fontSize:13, color:'#94a3b8' }}>Bakiye: <strong style={{ color:'#fbbf24' }}>🪙 {coins??0}</strong></span>
-          <span style={{ fontSize:13, fontWeight:700, color:canAfford?'#4ade80':'#f87171' }}>{canAfford?`Kalan: 🪙 ${(coins??0)-cost}`:'Yetersiz'}</span>
-        </div>
-        <button onClick={create} disabled={busy||!canAfford}
-          style={{ padding:'13px 0', borderRadius:13, border:'none', background:canAfford?'linear-gradient(135deg,#7c3aed,#a855f7)':'rgba(255,255,255,0.06)', color:canAfford?'#fff':'#334155', fontSize:14, fontWeight:700, cursor:canAfford?'pointer':'default' }}>
-          {busy?'Oluşturuluyor…':`Odayı Kur — ${cost} 🪙`}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function PasswordModal({ onClose, onJoin }) {
-  const [pw, setPw] = useState('');
-  const [err, setErr] = useState('');
-  return (
-    <div onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9100, background:'rgba(0,0,0,0.8)', backdropFilter:'blur(6px)', display:'flex', alignItems:'center', justifyContent:'center', padding:20 }}>
-      <div onClick={e => e.stopPropagation()} style={{ width:'100%', maxWidth:320, background:'#13131f', border:'1px solid rgba(255,255,255,0.1)', borderRadius:20, padding:'24px 20px', display:'flex', flexDirection:'column', gap:12 }}>
-        <p style={{ fontSize:15, fontWeight:800, color:'#e2e8f0', textAlign:'center' }}>🔒 Şifre Gir</p>
-        <input value={pw} onChange={e => { setPw(e.target.value); setErr(''); }} type="password" placeholder="Oda şifresi"
-          onKeyDown={e => e.key==='Enter' && onJoin(pw, setErr)}
-          style={{ padding:'11px 13px', borderRadius:11, border:`1.5px solid ${err?'rgba(239,68,68,0.5)':'rgba(255,255,255,0.12)'}`, background:'rgba(255,255,255,0.04)', color:'#e2e8f0', fontSize:14, outline:'none' }} />
-        {err && <p style={{ fontSize:11, color:'#f87171', textAlign:'center' }}>{err}</p>}
-        <button onClick={() => onJoin(pw, setErr)}
-          style={{ padding:'11px 0', borderRadius:11, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:14, fontWeight:700, cursor:'pointer' }}>Gir →</button>
-      </div>
-    </div>
-  );
-}
-
-function RoomCard({ room, onJoin }) {
-  const tc = { design:'#7c3aed', radio:'#f59e0b', both:'#06b6d4' };
-  const t = room.type || 'design';
-  return (
-    <div onClick={onJoin} style={{ padding:'12px 14px', borderRadius:16, background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)', display:'flex', alignItems:'center', gap:11, cursor:'pointer', transition:'border-color 0.15s' }}
-      onMouseEnter={e => e.currentTarget.style.borderColor='rgba(124,58,237,0.35)'}
-      onMouseLeave={e => e.currentTarget.style.borderColor='rgba(255,255,255,0.07)'}>
-      <div style={{ width:38, height:38, borderRadius:10, background:`${tc[t]}18`, border:`1px solid ${tc[t]}30`, display:'flex', alignItems:'center', justifyContent:'center', fontSize:17, flexShrink:0 }}>
-        {t==='design'?'🎨':t==='radio'?'🎵':'🎭'}
-      </div>
-      <div style={{ flex:1, minWidth:0 }}>
-        <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', marginBottom:2 }}>
-          {room.ownerName || `Oda #${room.id?.slice(0,6)}`}
-        </p>
-        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-          <div style={{ width:6, height:6, borderRadius:'50%', background:'#4ade80' }} />
-          <span style={{ fontSize:10, color:'#475569' }}>Açık</span>
-          {room.isPrivate && <span style={{ fontSize:9, padding:'1px 6px', borderRadius:20, background:'rgba(100,116,139,0.15)', color:'#64748b' }}>🔒</span>}
-        </div>
-      </div>
-      <span style={{ fontSize:11, color:'#a78bfa', fontWeight:700 }}>Katıl →</span>
-    </div>
-  );
-}
+const GAME_TYPE_EMOJI = { tictactoe:'❌', default:'🎮' };
+const GAME_TYPE_LABEL = { tictactoe:'XOX', default:'Oyun' };
 
 export default function Home() {
   const { user, userDoc, setView, VIEWS, itemsVersion, refreshUserDoc, equippedItems: ctxEquipped } = useAuth();
-  const activeRoomId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ww_room') : null;
-  const [slugMap, setSlugMap] = useState({});
-  const [rooms, setRooms] = useState([]);
-  const [roomsLoading, setRoomsLoading] = useState(true);
-  const [createModal, setCreateModal] = useState(false);
-  const [pwModal, setPwModal] = useState(null);
+  const activeRoomId     = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ww_room') : null;
+  const activeGameRoomId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ww_game_room') : null;
+
+  const [slugMap, setSlugMap]                 = useState({});
+  const [rooms,   setRooms]                   = useState([]);
+  const [roomsLoading, setRoomsLoading]       = useState(true);
+  const [gameRooms, setGameRooms]             = useState([]);
+  const [gameRoomsLoading, setGameRoomsLoading] = useState(true);
+  const [searchQuery, setSearchQuery]         = useState('');
+  const [gameSearchQuery, setGameSearchQuery] = useState('');
+  const [createModal, setCreateModal]         = useState(false);
+  const [createGameModal, setCreateGameModal] = useState(false);
+  const [pwModal, setPwModal]                 = useState(null);
+  const [gamePwModal, setGamePwModal]         = useState(null);
+  const [toast, setToast]                     = useState(null);
+
+  const showToast = (msg, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3000); };
 
   useEffect(() => {
     loadItems(() => {}, itemsVersion).then(({ avatarItems }) => {
@@ -136,37 +116,64 @@ export default function Home() {
     }).catch(() => {});
   }, [itemsVersion]);
 
+  // Design odaları
   useEffect(() => {
-    const q = query(collection(db, 'rooms'), where('isActive','==',true), limit(30));
     let unsub = null; let cancelled = false;
     const t = setTimeout(() => {
       if (cancelled) return;
+      const q = query(collection(db, 'rooms'), where('isActive','==',true), limit(60));
       unsub = onSnapshot(q, snap => {
         const all = snap.docs.map(d => ({ id:d.id, ...d.data() }));
-        setRooms(all.filter(r => !r.participantId).sort((a, b) => {
-          const at = a.createdAt?.toMillis?.() ?? 0;
-          const bt = b.createdAt?.toMillis?.() ?? 0;
-          return bt - at;
-        }));
+        setRooms(all.filter(r => !r.participantId).sort((a,b) => (b.createdAt?.toMillis?.()??0)-(a.createdAt?.toMillis?.()??0)));
         setRoomsLoading(false);
       }, () => setRoomsLoading(false));
     }, 0);
-    return () => { cancelled=true; clearTimeout(t); if (unsub) unsub(); };
+    return () => { cancelled = true; clearTimeout(t); if (unsub) unsub(); };
   }, []);
+
+  // Oyun odaları
+  useEffect(() => {
+    let unsub = null; let cancelled = false;
+    const t = setTimeout(() => {
+      if (cancelled) return;
+      const q = query(collection(db, 'game_rooms'), where('isActive','==',true), limit(60));
+      unsub = onSnapshot(q, snap => {
+        const all = snap.docs.map(d => ({ id:d.id, ...d.data() }));
+        // Dolu olmayan odalar (katılımcısı yok)
+        setGameRooms(all.filter(r => !r.participantId).sort((a,b) => (b.createdAt?.toMillis?.()??0)-(a.createdAt?.toMillis?.()??0)));
+        setGameRoomsLoading(false);
+      }, () => setGameRoomsLoading(false));
+    }, 0);
+    return () => { cancelled = true; clearTimeout(t); if (unsub) unsub(); };
+  }, []);
+
+  const doJoin     = (roomId) => { sessionStorage.setItem('ww_join_room', roomId);  setView(VIEWS.ROOM); };
+  const doGameJoin = (roomId) => { sessionStorage.setItem('ww_game_join', roomId); setView(VIEWS.GAME_ROOM); };
 
   const handleJoin = (room) => {
     if (!user) { setView(VIEWS.LOGIN); return; }
     if (room.isPrivate) { setPwModal(room); return; }
-    sessionStorage.setItem('ww_join_room', room.id);
-    setView(VIEWS.ROOM);
+    doJoin(room.id);
   };
 
-  const handlePwJoin = (pw, setErr) => {
-    if (!pwModal) return;
-    if (hashPw(pw) !== pwModal.passwordHash) { setErr('Yanlış şifre'); return; }
+  const handleGameJoin = (room) => {
+    if (!user) { setView(VIEWS.LOGIN); return; }
+    if (room.isPrivate) { setGamePwModal(room); return; }
+    doGameJoin(room.id);
+  };
+
+  const handlePwJoin = async (room, pw) => {
+    if (hashPw(pw) !== room.passwordHash) return 'wrong';
     setPwModal(null);
-    sessionStorage.setItem('ww_join_room', pwModal.id);
-    setView(VIEWS.ROOM);
+    doJoin(room.id);
+    return true;
+  };
+
+  const handleGamePwJoin = async (room, pw) => {
+    if (hashGamePassword(pw) !== room.passwordHash) return 'wrong';
+    setGamePwModal(null);
+    doGameJoin(room.id);
+    return true;
   };
 
   const handleRoomCreated = async (roomId) => {
@@ -176,20 +183,90 @@ export default function Home() {
     setView(VIEWS.ROOM);
   };
 
-  const equipped = ctxEquipped || userDoc?.equippedItems || {};
-  const equippedForAvatar = { ...equipped, gravestoneId:null };
-  const coins = userDoc?.coins ?? 0;
-  const name = userDoc?.displayName || user?.displayName || 'Kullanıcı';
-  const isAdmin = userDoc?.isAdmin === true;
-  const wwLinked = userDoc?.ww?.verified === true;
+  const handleGameRoomCreated = async (roomId) => {
+    setCreateGameModal(false);
+    sessionStorage.setItem('ww_game_room', roomId);
+    if (refreshUserDoc) await refreshUserDoc();
+    setView(VIEWS.GAME_ROOM);
+  };
 
+  const handleBannerLeave = async () => {
+    if (!user || !activeRoomId) { sessionStorage.removeItem('ww_room'); window.location.reload(); return; }
+    try {
+      const snap = await getDoc(doc(db, 'rooms', activeRoomId));
+      if (snap.exists()) {
+        const d = snap.data();
+        if (d.ownerId === user.uid) {
+          await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false });
+          addDoc(collection(db,'rooms',activeRoomId,'messages'), { uid:'system', displayName:'Sistem', text:'Oda sahibi odayı kapattı.', createdAt:serverTimestamp() }).catch(() => {});
+        } else if (d.participantId === user.uid) {
+          await updateDoc(doc(db,'rooms',activeRoomId), { participantId:null, participantName:null });
+          addDoc(collection(db,'rooms',activeRoomId,'messages'), { uid:'system', displayName:'Sistem', text:`${userDoc?.displayName || 'Kullanıcı'} odayı terk etti.`, createdAt:serverTimestamp() }).catch(() => {});
+        }
+        updateDoc(doc(db,'rooms',activeRoomId,'presence',user.uid), { online:false }).catch(() => {});
+        deleteDoc(doc(db,'rooms',activeRoomId,'equipped',user.uid)).catch(() => {});
+      }
+      await updateDoc(doc(db,'users',user.uid), { activeRoomId:null });
+    } catch {}
+    sessionStorage.removeItem('ww_room');
+    sessionStorage.removeItem('ww_join_room');
+    if (refreshUserDoc) await refreshUserDoc();
+    window.location.reload();
+  };
+
+  const handleGameBannerLeave = async () => {
+    if (!user || !activeGameRoomId) { sessionStorage.removeItem('ww_game_room'); window.location.reload(); return; }
+    try {
+      const snap = await getDoc(doc(db,'game_rooms',activeGameRoomId));
+      if (snap.exists()) {
+        const d = snap.data();
+        if (d.ownerId === user.uid) {
+          await updateDoc(doc(db,'game_rooms',activeGameRoomId), { isActive:false });
+          if (d.participantId)
+            await updateDoc(doc(db,'users',d.participantId), { activeGameRoomId:null }).catch(() => {});
+        } else if (d.participantId === user.uid) {
+          await updateDoc(doc(db,'game_rooms',activeGameRoomId), { participantId:null, participantName:null, playerO:null });
+        }
+        updateDoc(doc(db,'game_rooms',activeGameRoomId,'presence',user.uid), { online:false }).catch(() => {});
+      }
+      await updateDoc(doc(db,'users',user.uid), { activeGameRoomId:null });
+    } catch {}
+    sessionStorage.removeItem('ww_game_room');
+    sessionStorage.removeItem('ww_game_join');
+    if (refreshUserDoc) await refreshUserDoc();
+    window.location.reload();
+  };
+
+  const equipped          = ctxEquipped || userDoc?.equippedItems || {};
+  const equippedForAvatar = { ...equipped, gravestoneId:null };
+  const coins    = userDoc?.coins ?? 0;
+  const name     = userDoc?.displayName || user?.displayName || 'Kullanıcı';
+  const isAdmin  = userDoc?.isAdmin === true;
+  const wwLinked = userDoc?.ww?.verified === true || userDoc?.authType === 'ww';
+  const isWWUser = userDoc?.authType === 'ww';
+
+  const userRegions = userDoc?.regions ?? [1];
+
+  // Design odaları filtrele
+  const regionFilteredRooms = isAdmin ? rooms : rooms.filter(r => userRegions.includes(r.region ?? 1));
+  const filteredRooms = searchQuery.trim()
+    ? regionFilteredRooms.filter(r => (r.roomName||'').toLowerCase() === searchQuery.trim().toLowerCase())
+    : regionFilteredRooms.filter(r => !r.isHidden);
+
+  // Oyun odaları filtrele
+  const regionFilteredGameRooms = isAdmin ? gameRooms : gameRooms.filter(r => userRegions.includes(r.region ?? 1));
+  const filteredGameRooms = gameSearchQuery.trim()
+    ? regionFilteredGameRooms.filter(r => (r.roomName||'').toLowerCase() === gameSearchQuery.trim().toLowerCase())
+    : regionFilteredGameRooms.filter(r => !r.isHidden);
+
+  /* ─── Giriş yapmamış ─── */
   if (!user) {
     return (
       <div style={{ minHeight:'100dvh', background:'#030712', display:'flex', flexDirection:'column' }}>
         <div style={{ padding:'14px 16px', display:'flex', alignItems:'center', justifyContent:'space-between', borderBottom:'1px solid rgba(255,255,255,0.06)' }}>
           <div style={{ display:'flex', alignItems:'center', gap:8 }}>
             <span style={{ fontSize:20 }}>🐺</span>
-            <span style={{ fontSize:16, fontWeight:800, color:'#e2e8f0' }}>ikoncan avatar</span>
+            <span style={{ fontSize:16, fontWeight:800, color:'#e2e8f0' }}>wwgardrop</span>
           </div>
           <button onClick={() => setView(VIEWS.LOGIN)} style={{ padding:'7px 16px', borderRadius:20, border:'1px solid rgba(124,58,237,0.4)', background:'rgba(124,58,237,0.1)', color:'#a78bfa', fontSize:12, fontWeight:700, cursor:'pointer' }}>Giriş Yap</button>
         </div>
@@ -197,7 +274,7 @@ export default function Home() {
           <span style={{ fontSize:64 }}>🐺</span>
           <div style={{ textAlign:'center' }}>
             <p style={{ fontSize:22, fontWeight:800, color:'#e2e8f0', marginBottom:8 }}>Hoş Geldin!</p>
-            <p style={{ fontSize:14, color:'#475569', lineHeight:1.7 }}>gogıl ile girişyap</p>
+            <p style={{ fontSize:14, color:'#475569', lineHeight:1.7 }}>gogıl ile giriş yap</p>
           </div>
           <button onClick={() => setView(VIEWS.LOGIN)} style={{ padding:'14px 40px', borderRadius:16, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:15, fontWeight:700, cursor:'pointer' }}>Giriş Yap</button>
         </div>
@@ -207,8 +284,18 @@ export default function Home() {
 
   return (
     <div style={{ minHeight:'100dvh', background:'#030712', display:'flex', flexDirection:'column' }}>
-      {createModal && <CreateRoomModal onClose={() => setCreateModal(false)} onCreated={handleRoomCreated} coins={coins} userDoc={userDoc} user={user} />}
-      {pwModal && <PasswordModal onClose={() => setPwModal(null)} onJoin={handlePwJoin} />}
+      {/* Toast */}
+      {toast && (
+        <div style={{ position:'fixed', top:70, left:'50%', transform:'translateX(-50%)', zIndex:9999, padding:'10px 20px', borderRadius:14, background: toast.ok ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)', border:`1px solid ${toast.ok ? 'rgba(34,197,94,0.4)' : 'rgba(239,68,68,0.4)'}`, color: toast.ok ? '#4ade80' : '#f87171', fontSize:13, fontWeight:600, pointerEvents:'none', whiteSpace:'nowrap' }}>
+          {toast.msg}
+        </div>
+      )}
+
+      {/* Modaller */}
+      {createModal     && <CreateRoomModal     onClose={() => setCreateModal(false)}     onCreated={handleRoomCreated}     coins={coins} userDoc={userDoc} user={user} />}
+      {createGameModal && <CreateGameRoomModal onClose={() => setCreateGameModal(false)} onCreated={handleGameRoomCreated} coins={coins} userDoc={userDoc} user={user} />}
+      {pwModal     && <PasswordModal     room={pwModal}     onClose={() => setPwModal(null)}     onJoin={handlePwJoin} />}
+      {gamePwModal && <GamePasswordModal room={gamePwModal} onClose={() => setGamePwModal(null)} onJoin={handleGamePwJoin} />}
 
       {/* Navbar */}
       <div style={{ padding:'12px 16px', display:'flex', alignItems:'center', justifyContent:'space-between', borderBottom:'1px solid rgba(255,255,255,0.06)', background:'rgba(3,7,18,0.97)', backdropFilter:'blur(12px)', position:'sticky', top:0, zIndex:100, flexShrink:0 }}>
@@ -230,48 +317,64 @@ export default function Home() {
       </div>
 
       <div style={{ flex:1, overflowY:'auto' }}>
-        {/* Avatar */}
+        {/* Avatar kartı */}
         <div style={{ margin:'16px 16px 0', padding:'13px 15px', borderRadius:18, background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)', display:'flex', alignItems:'center', gap:13 }}>
           <div style={{ width:50, height:66, position:'relative', flexShrink:0 }}>
             <AvatarRender equippedItems={equippedForAvatar} slugMap={slugMap} size={50} />
           </div>
           <div style={{ flex:1, minWidth:0 }}>
             <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', marginBottom:2 }}>{name}</p>
-            {wwLinked ? <p style={{ fontSize:11, color:'#4ade80' }}>🐺 {userDoc.ww.username}</p> : <p style={{ fontSize:11, color:'#334155' }}>Wolvesville bağlı değil</p>}
+            {wwLinked
+              ? <p style={{ fontSize:11, color:'#4ade80' }}>🐺 {userDoc?.ww?.username || userDoc?.displayName}</p>
+              : <p style={{ fontSize:11, color:'#334155' }}>Wolvesville bağlı değil</p>
+            }
           </div>
-          <button onClick={() => setView(VIEWS.WARDROBE)} style={{ padding:'8px 14px', borderRadius:11, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer', flexShrink:0 }}>Gardrob →</button>
+          <button onClick={() => setCreateModal(true)} style={{ padding:'8px 14px', borderRadius:11, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:12, fontWeight:700, cursor:'pointer', flexShrink:0 }}>+ Oda Kur</button>
         </div>
 
-        {/* Aktif oda banner */}
-        {activeRoomId && (
-          <RoomBanner roomId={activeRoomId} onEnter={() => setView(VIEWS.ROOM)} onLeave={() => { sessionStorage.removeItem('ww_room'); window.location.reload(); }} />
-        )}
+        {/* Aktif design oda banner */}
+        {activeRoomId && <RoomBanner roomId={activeRoomId} onEnter={() => setView(VIEWS.ROOM)} onLeave={handleBannerLeave} />}
+
+        {/* Aktif oyun odası banner */}
+        {activeGameRoomId && <GameRoomBanner roomId={activeGameRoomId} onEnter={() => setView(VIEWS.GAME_ROOM)} onLeave={handleGameBannerLeave} />}
 
         {/* WW bağla */}
-        {!wwLinked && (
+        {!wwLinked && !isWWUser && (
           <div style={{ margin:'10px 16px 0', padding:'12px 15px', borderRadius:16, background:'rgba(124,58,237,0.07)', border:'1px solid rgba(124,58,237,0.2)', display:'flex', alignItems:'center', gap:11 }}>
             <span style={{ fontSize:20 }}>🐺</span>
             <div style={{ flex:1 }}>
               <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', marginBottom:1 }}>Wolvesville'i bağla</p>
-              <p style={{ fontSize:11, color:'#475569' }}>+100 🪙 kazan</p>
+              <p style={{ fontSize:11, color:'#475569' }}>+500 🪙 + gül geliri kazan</p>
             </div>
             <button onClick={() => setView(VIEWS.PROFILE)} style={{ padding:'7px 12px', borderRadius:10, border:'none', background:'rgba(124,58,237,0.25)', color:'#a78bfa', fontSize:11, fontWeight:700, cursor:'pointer' }}>Bağla →</button>
           </div>
         )}
 
-        {/* Açık Odalar */}
+        {/* ── Design Odaları ── */}
         <div style={{ margin:'18px 16px 0' }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10 }}>
             <div style={{ display:'flex', alignItems:'center', gap:7 }}>
-              <p style={{ fontSize:11, fontWeight:700, color:'#334155', textTransform:'uppercase', letterSpacing:'0.1em' }}>Açık Odalar</p>
+              <p style={{ fontSize:11, fontWeight:700, color:'#334155', textTransform:'uppercase', letterSpacing:'0.1em' }}>🎨 Açık Odalar</p>
               <div style={{ display:'flex', alignItems:'center', gap:4 }}>
                 <div style={{ width:6, height:6, borderRadius:'50%', background:'#4ade80' }} />
-                <span style={{ fontSize:10, color:'#475569' }}>{rooms.length}</span>
+                <span style={{ fontSize:10, color:'#475569' }}>{filteredRooms.length}</span>
               </div>
             </div>
-            <button onClick={() => setCreateModal(true)} style={{ padding:'6px 14px', borderRadius:10, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>+ Oda Kur</button>
+            <button onClick={() => setCreateModal(true)} style={{ padding:'6px 14px', borderRadius:10, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>
+              + Oda Kur
+            </button>
           </div>
 
+          {/* Arama */}
+          <div style={{ display:'flex', alignItems:'center', gap:8, background:'rgba(255,255,255,0.04)', borderRadius:12, border:'1px solid rgba(255,255,255,0.08)', padding:'0 12px', marginBottom:10 }}>
+            <span style={{ fontSize:13, color:'#334155' }}>🔍</span>
+            <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Oda adı ara…"
+              style={{ flex:1, background:'none', border:'none', color:'#e2e8f0', fontSize:13, outline:'none', padding:'10px 0' }} />
+            {searchQuery && <button onClick={() => setSearchQuery('')} style={{ background:'none', border:'none', color:'#475569', cursor:'pointer', fontSize:15 }}>✕</button>}
+          </div>
+          {searchQuery && <p style={{ fontSize:10, color:'#334155', marginBottom:8 }}>Tam oda adı aranıyor (gizli odalar dahil)</p>}
+
+          {/* Design oda kartları */}
           <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
             {roomsLoading && (
               <div style={{ padding:'28px 0', display:'flex', alignItems:'center', justifyContent:'center', gap:10 }}>
@@ -280,13 +383,108 @@ export default function Home() {
                 <span style={{ fontSize:12, color:'#334155' }}>Yükleniyor…</span>
               </div>
             )}
-            {!roomsLoading && rooms.length === 0 && (
-              <div style={{ padding:'32px 0', display:'flex', flexDirection:'column', alignItems:'center', gap:10, opacity:0.45 }}>
+            {!roomsLoading && filteredRooms.length === 0 && (
+              <div style={{ padding:'28px 0', display:'flex', flexDirection:'column', alignItems:'center', gap:10, opacity:0.45 }}>
                 <span style={{ fontSize:34 }}>🚪</span>
-                <p style={{ fontSize:13, color:'#334155' }}>Açık oda yok. İlk odayı sen kur!</p>
+                <p style={{ fontSize:13, color:'#334155' }}>
+                  {searchQuery ? 'Arama sonucu bulunamadı' : 'Açık oda yok. İlk odayı sen kur!'}
+                </p>
               </div>
             )}
-            {rooms.map(r => <RoomCard key={r.id} room={r} onJoin={() => handleJoin(r)} />)}
+            {filteredRooms.map(r => (
+              <div key={r.id} onClick={() => handleJoin(r)}
+                style={{ padding:'12px 14px', borderRadius:16, background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)', display:'flex', alignItems:'center', gap:11, cursor:'pointer', transition:'border-color 0.15s' }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = 'rgba(124,58,237,0.35)'}
+                onMouseLeave={e => e.currentTarget.style.borderColor = 'rgba(255,255,255,0.07)'}
+              >
+                <div style={{ width:36, height:36, borderRadius:10, background:'rgba(124,58,237,0.1)', border:'1px solid rgba(124,58,237,0.2)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:16, flexShrink:0 }}>🎨</div>
+                <div style={{ flex:1, minWidth:0 }}>
+                  <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', marginBottom:2 }}>
+                    {r.roomName || `#${r.id?.slice(0,4).toUpperCase()}`}
+                  </p>
+                  <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+                    <div style={{ width:6, height:6, borderRadius:'50%', background:'#4ade80' }} />
+                    <span style={{ fontSize:10, color:'#475569' }}>
+                      {r.isAnon ? 'Anonim' : (r.ownerDisplayName || r.ownerName || '?')}
+                    </span>
+                    {r.isPrivate && <span style={{ fontSize:9, padding:'1px 6px', borderRadius:20, background:'rgba(100,116,139,0.15)', color:'#64748b' }}>🔒 Şifreli</span>}
+                    {r.isHidden && searchQuery && <span style={{ fontSize:9, padding:'1px 6px', borderRadius:20, background:'rgba(251,191,36,0.1)', color:'#fbbf24' }}>👁 Gizli</span>}
+                  </div>
+                </div>
+                <span style={{ fontSize:11, color:'#a78bfa', fontWeight:700 }}>Katıl →</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* ── Oyun Odaları ── */}
+        <div style={{ margin:'24px 16px 0' }}>
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10 }}>
+            <div style={{ display:'flex', alignItems:'center', gap:7 }}>
+              <p style={{ fontSize:11, fontWeight:700, color:'#334155', textTransform:'uppercase', letterSpacing:'0.1em' }}>🎮 Oyun Odaları</p>
+              <div style={{ display:'flex', alignItems:'center', gap:4 }}>
+                <div style={{ width:6, height:6, borderRadius:'50%', background:'#f59e0b' }} />
+                <span style={{ fontSize:10, color:'#475569' }}>{filteredGameRooms.length}</span>
+              </div>
+            </div>
+            <button onClick={() => setCreateGameModal(true)}
+              style={{ padding:'6px 14px', borderRadius:10, border:'none', background:'linear-gradient(135deg,#d97706,#f59e0b)', color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>
+              + Oyun Kur
+            </button>
+          </div>
+
+          {/* Arama */}
+          <div style={{ display:'flex', alignItems:'center', gap:8, background:'rgba(255,255,255,0.04)', borderRadius:12, border:'1px solid rgba(255,255,255,0.08)', padding:'0 12px', marginBottom:10 }}>
+            <span style={{ fontSize:13, color:'#334155' }}>🔍</span>
+            <input value={gameSearchQuery} onChange={e => setGameSearchQuery(e.target.value)} placeholder="Oyun odası ara…"
+              style={{ flex:1, background:'none', border:'none', color:'#e2e8f0', fontSize:13, outline:'none', padding:'10px 0' }} />
+            {gameSearchQuery && <button onClick={() => setGameSearchQuery('')} style={{ background:'none', border:'none', color:'#475569', cursor:'pointer', fontSize:15 }}>✕</button>}
+          </div>
+          {gameSearchQuery && <p style={{ fontSize:10, color:'#334155', marginBottom:8 }}>Tam oda adı aranıyor (gizli odalar dahil)</p>}
+
+          {/* Oyun oda kartları */}
+          <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
+            {gameRoomsLoading && (
+              <div style={{ padding:'28px 0', display:'flex', alignItems:'center', justifyContent:'center', gap:10 }}>
+                <div style={{ width:18, height:18, borderRadius:'50%', border:'2px solid rgba(245,158,11,0.2)', borderTopColor:'#f59e0b', animation:'spin 0.8s linear infinite' }} />
+                <span style={{ fontSize:12, color:'#334155' }}>Yükleniyor…</span>
+              </div>
+            )}
+            {!gameRoomsLoading && filteredGameRooms.length === 0 && (
+              <div style={{ padding:'28px 0', display:'flex', flexDirection:'column', alignItems:'center', gap:10, opacity:0.45 }}>
+                <span style={{ fontSize:34 }}>🎮</span>
+                <p style={{ fontSize:13, color:'#334155' }}>
+                  {gameSearchQuery ? 'Arama sonucu bulunamadı' : 'Açık oyun odası yok. İlk odayı sen kur!'}
+                </p>
+              </div>
+            )}
+            {filteredGameRooms.map(r => {
+              const gEmoji = GAME_TYPE_EMOJI[r.gameType] || GAME_TYPE_EMOJI.default;
+              const gLabel = GAME_TYPE_LABEL[r.gameType] || GAME_TYPE_LABEL.default;
+              return (
+                <div key={r.id} onClick={() => handleGameJoin(r)}
+                  style={{ padding:'12px 14px', borderRadius:16, background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)', display:'flex', alignItems:'center', gap:11, cursor:'pointer', transition:'border-color 0.15s' }}
+                  onMouseEnter={e => e.currentTarget.style.borderColor = 'rgba(245,158,11,0.35)'}
+                  onMouseLeave={e => e.currentTarget.style.borderColor = 'rgba(255,255,255,0.07)'}
+                >
+                  <div style={{ width:36, height:36, borderRadius:10, background:'rgba(245,158,11,0.1)', border:'1px solid rgba(245,158,11,0.2)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:18, flexShrink:0 }}>{gEmoji}</div>
+                  <div style={{ flex:1, minWidth:0 }}>
+                    <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', marginBottom:2 }}>
+                      {r.roomName || `#${r.id?.slice(0,4).toUpperCase()}`}
+                    </p>
+                    <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+                      <span style={{ fontSize:9, padding:'1px 7px', borderRadius:20, background:'rgba(245,158,11,0.12)', color:'#fbbf24', fontWeight:700 }}>{gLabel}</span>
+                      <span style={{ fontSize:10, color:'#475569' }}>
+                        {r.isAnon ? 'Anonim' : (r.ownerDisplayName || r.ownerName || '?')}
+                      </span>
+                      {r.isPrivate && <span style={{ fontSize:9, padding:'1px 6px', borderRadius:20, background:'rgba(100,116,139,0.15)', color:'#64748b' }}>🔒</span>}
+                      {r.isHidden && gameSearchQuery && <span style={{ fontSize:9, padding:'1px 6px', borderRadius:20, background:'rgba(251,191,36,0.1)', color:'#fbbf24' }}>👁</span>}
+                    </div>
+                  </div>
+                  <span style={{ fontSize:11, color:'#fbbf24', fontWeight:700 }}>Oyna →</span>
+                </div>
+              );
+            })}
           </div>
         </div>
 

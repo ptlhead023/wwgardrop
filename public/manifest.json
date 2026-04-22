@@ -1,7 +1,7 @@
 {
   "name": "ikremrgardrop",
   "short_name": "ikrcplemr",
-  "description": "ikoncan ile cpl yapmaca",
+  "description": "cpl gardrop",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
