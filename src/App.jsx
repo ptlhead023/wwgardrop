@@ -11,11 +11,14 @@ import Admin    from './Admin';
 import Shop     from './Shop';
 import Room     from './Room';
 import GameRoom from './GameRoom';
+import { lazy, Suspense } from 'react';
+const Fps = lazy(() => import('./games/Fps'));
 
 export const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
 export const VIEWS = {
+  FPS: 'fps',
   LOGIN:      'login',
   HOME:       'home',
   WARDROBE:   'wardrobe',
@@ -30,6 +33,7 @@ const NAV_ITEMS = [
   { view: VIEWS.HOME,    icon: '🏠', label: 'Ana Sayfa' },
   { view: VIEWS.SHOP,    icon: '🛒', label: 'Mağaza'    },
   { view: VIEWS.PROFILE, icon: '👤', label: 'Profil'    },
+  { view: VIEWS.FPS,     icon: '🔫', label: 'FPS'       },
 ];
 
 const LS_EQUIPPED_KEY = 'ww_equipped';
@@ -353,7 +357,7 @@ export default function App() {
     </AuthContext.Provider>
   );
 
-  const showNav = view !== VIEWS.ADMIN && view !== VIEWS.ROOM && view !== VIEWS.GAME_ROOM;
+  const showNav = view !== VIEWS.ADMIN && view !== VIEWS.ROOM && view !== VIEWS.GAME_ROOM && view !== VIEWS.FPS;
 
   return (
     <AuthContext.Provider value={ctx}>
@@ -366,6 +370,7 @@ export default function App() {
         {view === VIEWS.ADMIN     && <Admin />}
         {view === VIEWS.ROOM      && <Room />}
         {view === VIEWS.GAME_ROOM && <GameRoom />}
+        {view === VIEWS.FPS && <Suspense fallback={null}><Fps onExit={() => setView(VIEWS.HOME)} /></Suspense>}
       </div>
       {showNav && <BottomNav view={view} setView={setView} />}
     </AuthContext.Provider>
