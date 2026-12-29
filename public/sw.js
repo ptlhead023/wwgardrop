@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ww-gardrop-v1';
+const CACHE_NAME = 'ww-gardrop-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -26,16 +26,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
 
-  // Firebase / API çağrıları — her zaman network, cache'e dokunma
-  if (
-    url.hostname.includes('firebase') ||
-    url.hostname.includes('googleapis') ||
-    url.hostname.includes('wolvesville') ||
-    url.pathname.startsWith('/__/')
-  ) {
-    e.respondWith(fetch(e.request).catch(() => new Response('', { status: 503 })));
-    return;
-  }
+  // Dış istekler (Firebase, WW API, IP servisi…) ve Firebase auth yolları önbelleğe alınmaz
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/__/')) return;
 
   // Navigasyon (sayfa yükleme) — network first, fallback to index.html
   if (e.request.mode === 'navigate') {

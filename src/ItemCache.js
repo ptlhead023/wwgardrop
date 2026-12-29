@@ -5,12 +5,10 @@
  * DB adı: 'ww-items', version: 2
  */
 
+import { wwFetch } from './wwApi';
+
 const DB_NAME    = 'ww-items';
 const DB_VERSION = 2;
-
-const API_BASE = 'https://api.wolvesville.com';
-const API_KEY  = 'SkwmB22hkrioXrfrr18FyDKS2fURYBKXhY0ZoacrPmKOyMaZdnm2a0WVmq2AKzO2';
-const HEADERS  = { Authorization: `Bot ${API_KEY}`, Accept: 'application/json' };
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -73,7 +71,7 @@ async function idbSetMeta(key, value) {
 }
 
 async function fetchFromAPI(endpoint) {
-  const r = await fetch(`${API_BASE}${endpoint}`, { headers: HEADERS });
+  const r = await wwFetch(endpoint);
   if (!r.ok) throw new Error(`API ${r.status}: ${endpoint}`);
   return r.json();
 }

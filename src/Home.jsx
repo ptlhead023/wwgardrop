@@ -8,6 +8,7 @@ import { buildSlugMap } from './utils';
 import { NotificationBell } from './Notifications';
 import { RoomBanner, CreateRoomModal } from './Room';
 import { GameRoomBanner, CreateGameRoomModal, hashGamePassword } from './GameRoom';
+import { settleGameBet } from './games/match';
 
 /* ─── Şifre ile katılım modalı (design odaları) ─── */
 function PasswordModal({ room, onClose, onJoin }) {
@@ -87,8 +88,8 @@ function hashPw(pw) {
   return h.toString(16);
 }
 
-const GAME_TYPE_EMOJI = { tictactoe:'❌', default:'🎮' };
-const GAME_TYPE_LABEL = { tictactoe:'XOX', default:'Oyun' };
+const GAME_TYPE_EMOJI = { tictactoe:'❌', memory:'🧠', chess:'♟️', default:'🎮' };
+const GAME_TYPE_LABEL = { tictactoe:'XOX', memory:'Hafıza', chess:'Satranç', default:'Oyun' };
 
 export default function Home() {
   const { user, userDoc, setView, VIEWS, itemsVersion, refreshUserDoc, equippedItems: ctxEquipped } = useAuth();
@@ -227,6 +228,9 @@ export default function Home() {
       const snap = await getDoc(doc(db,'game_rooms',activeGameRoomId));
       if (snap.exists()) {
         const d = snap.data();
+        // Masada bahis varsa oda kapanmadan dağıtılır
+        const myRole = d.ownerId === user.uid ? 'X' : d.participantId === user.uid ? 'O' : null;
+        if (myRole) await settleGameBet(activeGameRoomId, myRole, { close: true });
         if (d.ownerId === user.uid) {
           await updateDoc(doc(db,'game_rooms',activeGameRoomId), { isActive:false });
           if (d.participantId)
@@ -240,7 +244,7 @@ export default function Home() {
         updateDoc(doc(db,'game_rooms',activeGameRoomId,'presence',user.uid), { online:false }).catch(() => {});
       }
       await updateDoc(doc(db,'users',user.uid), { activeGameRoomId:null });
-    } catch {}
+    } catch { window.alert('Odadan çıkılamadı, tekrar dene'); return; }
     sessionStorage.removeItem('ww_game_room');
     sessionStorage.removeItem('ww_game_join');
     if (refreshUserDoc) await refreshUserDoc();
@@ -326,7 +330,7 @@ export default function Home() {
         </div>
       </div>
 
-      <div style={{ flex:1, overflowY:'auto' }}>
+      <div className="home-body" style={{ flex:1, overflowY:'auto' }}>
         {/* Avatar kartı */}
         <div style={{ margin:'16px 16px 0', padding:'13px 15px', borderRadius:18, background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)', display:'flex', alignItems:'center', gap:13 }}>
           <div style={{ width:50, height:66, position:'relative', flexShrink:0 }}>
@@ -361,7 +365,7 @@ export default function Home() {
         )}
 
         {/* ── Design Odaları ── */}
-        <div style={{ margin:'18px 16px 0' }}>
+        <div className="home-sec" style={{ margin:'18px 16px 0' }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10 }}>
             <div style={{ display:'flex', alignItems:'center', gap:7 }}>
               <p style={{ fontSize:11, fontWeight:700, color:'#334155', textTransform:'uppercase', letterSpacing:'0.1em' }}>🎨 Açık Odalar</p>
@@ -428,7 +432,7 @@ export default function Home() {
         </div>
 
         {/* ── Oyun Odaları ── */}
-        <div style={{ margin:'24px 16px 0' }}>
+        <div className="home-sec" style={{ margin:'24px 16px 0' }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10 }}>
             <div style={{ display:'flex', alignItems:'center', gap:7 }}>
               <p style={{ fontSize:11, fontWeight:700, color:'#334155', textTransform:'uppercase', letterSpacing:'0.1em' }}>🎮 Oyun Odaları</p>
@@ -488,6 +492,7 @@ export default function Home() {
                         {r.isAnon ? 'Anonim' : (r.ownerDisplayName || r.ownerName || '?')}
                       </span>
                       {r.isPrivate && <span style={{ fontSize:9, padding:'1px 6px', borderRadius:20, background:'rgba(100,116,139,0.15)', color:'#64748b' }}>🔒</span>}
+                      {r.pendingBet > 0 && <span style={{ fontSize:10, color:'#fbbf24', fontWeight:700 }}>🪙 {r.pendingBet}</span>}
                       {r.isHidden && gameSearchQuery && <span style={{ fontSize:9, padding:'1px 6px', borderRadius:20, background:'rgba(251,191,36,0.1)', color:'#fbbf24' }}>👁</span>}
                     </div>
                   </div>

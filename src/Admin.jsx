@@ -1,3 +1,4 @@
+import useMedia from './useMedia';
 import { useState, useEffect, useCallback } from 'react';
 import {
   collection, query, orderBy, limit, getDocs,
@@ -7,6 +8,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { useAuth } from './App';
+import { wwFetch, cleanApiKey, cleanBaseUrl, DEFAULT_WW_API_BASE, DEFAULT_WW_API_KEY } from './wwApi';
 
 function timeAgo(ts) {
   if (!ts) return '—';
@@ -98,6 +100,7 @@ function StatsTab() {
           wwLinked:   users.filter(u => u.ww?.verified).length,
           google:     users.filter(u => u.authType === 'google').length,
           wwAuth:     users.filter(u => u.authType === 'ww').length,
+          guests:     users.filter(u => u.authType === 'guest').length,
           totalCoins: users.reduce((s, u) => s + (u.coins || 0), 0),
         });
       } catch {}
@@ -121,6 +124,7 @@ function StatsTab() {
     { label:'WW Bağlı',         value: stats.wwLinked,                          color:'#34d399', icon:'🐺' },
     { label:'Google Auth',      value: stats.google,                            color:'#60a5fa', icon:'🔵' },
     { label:'WW Auth',          value: stats.wwAuth,                            color:'#a78bfa', icon:'🐺' },
+    { label:'Misafir',          value: stats.guests,                            color:'#facc15', icon:'👋' },
     { label:'Admin',            value: stats.admins,                            color:'#f97316', icon:'🔴' },
     { label:'Toplam Altın',     value:`🪙 ${stats.totalCoins.toLocaleString()}`, color:'#fbbf24', icon:'🪙' },
   ];
@@ -260,6 +264,8 @@ function UserDetail({ selected, onRefresh, onToast }) {
         <InfoRow label="UID"           value={selected.id}                                               mono />
         <InfoRow label="Auth Türü"     value={selected.authType||'google'} />
         <InfoRow label="Email"         value={selected.googleEmail} />
+        <InfoRow label="Google"        value={(selected.googleUid || selected.authType === 'google') ? 'Bağlı' : '—'} />
+        {selected.convertedFromGuest && <InfoRow label="Not" value="Misafirden dönüştü" />}
         <InfoRow label="Altın"         value={`🪙 ${(selected.coins||0).toLocaleString()}`} />
         <InfoRow label="Arkadaş"       value={`${(selected.friends||[]).length} / ${selected.friendSlots||3}`} />
         <InfoRow label="Gardrob"       value={`${(selected.wardrobes||[]).length} / ${selected.wardrobeSlots||2}`} />
@@ -271,6 +277,7 @@ function UserDetail({ selected, onRefresh, onToast }) {
 
       <SectionBox title="IP & Ağ Bilgisi" color="#60a5fa">
         <InfoRow label="IPv4" value={selected.ipv4} mono />
+        <InfoRow label="IPv6" value={selected.ipv6} mono />
         {ipInfo ? (
           <>
             <InfoRow label="Ülke"         value={`${ipInfo.country_name} ${ipInfo.country}`} />
@@ -387,24 +394,34 @@ function UsersTab() {
   const fetchUsers = useCallback(async (reset=false, sv=search) => {
     setLoading(true);
     try {
-      let q;
       const s = sv.trim();
-      if (s) {
-        q = query(collection(db,'users'), orderBy('displayName'), where('displayName','>=',s), where('displayName','<=',s+'\uf8ff'), limit(25));
-      } else if (filter==='banned') {
-        q = query(collection(db,'users'), where('isBanned','==',true), limit(25));
-      } else if (filter==='admin') {
-        q = query(collection(db,'users'), where('isAdmin','==',true), limit(25));
-      } else {
-        q = reset||!lastDoc
-          ? query(collection(db,'users'), orderBy('createdAt','desc'), limit(25))
-          : query(collection(db,'users'), orderBy('createdAt','desc'), startAfter(lastDoc), limit(25));
-      }
-      const snap = await getDocs(q);
-      const rows = snap.docs.map(d => ({id:d.id,...d.data()}));
-      if (reset||s||filter!=='all') setUsers(rows); else setUsers(p=>[...p,...rows]);
-      setLastDoc(snap.docs[snap.docs.length-1]||null);
-      setHasMore(snap.docs.length===25 && !s && filter==='all');
+      const paged = !s && filter==='all';
+      let cursor = reset ? null : lastDoc;
+      let rows = [], last = null, size = 0;
+      // Misafirler ayrıldığı için sayfa dolana kadar okumaya devam et
+      do {
+        let q;
+        if (s) {
+          q = query(collection(db,'users'), orderBy('displayName'), where('displayName','>=',s), where('displayName','<=',s+'\uf8ff'), limit(25));
+        } else if (filter==='banned') {
+          q = query(collection(db,'users'), where('isBanned','==',true), limit(100));
+        } else if (filter==='admin') {
+          q = query(collection(db,'users'), where('isAdmin','==',true), limit(25));
+        } else {
+          q = cursor
+            ? query(collection(db,'users'), orderBy('createdAt','desc'), startAfter(cursor), limit(25))
+            : query(collection(db,'users'), orderBy('createdAt','desc'), limit(25));
+        }
+        const snap = await getDocs(q);
+        size = snap.docs.length;
+        last = snap.docs[size-1] || last;
+        cursor = last;
+        rows = rows.concat(snap.docs.map(d => ({id:d.id,...d.data()})).filter(u => u.authType !== 'guest'));
+      } while (paged && size===25 && rows.length<25);
+
+      if (reset||!paged) setUsers(rows); else setUsers(p=>[...p,...rows]);
+      setLastDoc(last);
+      setHasMore(paged && size===25);
     } catch(e) { showToast('Yüklenemedi: '+e.message, false); }
     finally { setLoading(false); }
   }, [search, filter, lastDoc]);
@@ -421,10 +438,11 @@ function UsersTab() {
     }
   };
 
+  const narrowUsers = useMedia('(max-width: 767px)');
   return (
-    <div style={{ display:'flex', height:'100vh',flexDirection: window.innerWidth < 768 ? 'column' : 'row', minHeight:0 }}>
+    <div style={{ display:'flex', flex:1, width:'100%', height:'calc(100dvh - 90px)',flexDirection: narrowUsers ? 'column' : 'row', minHeight:0 }}>
       {toast && <Toast {...toast} />}
-      <div style={{ width: window.innerWidth < 768 ? '100%' : 265,height: window.innerWidth < 768 ? '40%' : '100%', flexShrink:0, borderRight: window.innerWidth < 768 ? 'none' : '1px solid rgba(255,255,255,0.07)',borderBottom: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.07)' : 'none', display:'flex', flexDirection:'column', minHeight:0}}>
+      <div style={{ width: narrowUsers ? '100%' : 265,height: narrowUsers ? '40%' : '100%', flexShrink:0, borderRight: narrowUsers ? 'none' : '1px solid rgba(255,255,255,0.07)',borderBottom: narrowUsers ? '1px solid rgba(255,255,255,0.07)' : 'none', display:'flex', flexDirection:'column', minHeight:0}}>
         <div style={{ padding:'10px 10px 6px', flexShrink:0 }}>
           <form onSubmit={e=>{e.preventDefault();setLastDoc(null);fetchUsers(true,search);}} style={{ display:'flex', gap:6, marginBottom:8 }}>
             <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="İsim ara…"
@@ -1062,7 +1080,7 @@ function SettingsTab() {
     setBusy(true);
     try {
       const next = {...cfg,...patch};
-      await setDoc(doc(db,'admin','config'), next, {merge:true});
+      await setDoc(doc(db,'admin','config'), patch, {merge:true});
       setCfg(next); showToast('Kaydedildi ✓');
     } catch(e) { showToast(e.message,false); }
     finally { setBusy(false); }
@@ -1101,6 +1119,7 @@ function SettingsTab() {
         <Toggle label="Yeni Kayıtlar" desc="Kapalıyken yeni hesap oluşturulamaz" value={cfg.registrationEnabled!==false} onChange={v=>save({registrationEnabled:v})} />
         <Toggle label="Google ile Giriş" value={cfg.googleAuthEnabled!==false} onChange={v=>save({googleAuthEnabled:v})} />
         <Toggle label="Wolvesville ile Giriş" value={cfg.wwAuthEnabled!==false} onChange={v=>save({wwAuthEnabled:v})} />
+        <Toggle label="Misafir Girişi" desc="Sadece isimle giriş; misafirler Bölge 2'ye atanır" value={cfg.guestAuthEnabled!==false} onChange={v=>save({guestAuthEnabled:v})} />
       </SectionBox>
 
       <SectionBox title="Cache Yönetimi" color="#a78bfa">
@@ -1121,6 +1140,7 @@ function SettingsTab() {
             {label:'Kayıt',    active:cfg.registrationEnabled!==false,danger:false},
             {label:'Google',   active:cfg.googleAuthEnabled!==false,  danger:false},
             {label:'WW Giriş', active:cfg.wwAuthEnabled!==false,      danger:false},
+            {label:'Misafir',  active:cfg.guestAuthEnabled!==false,   danger:false},
           ].map(s=>(
             <div key={s.label} style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 12px', borderRadius:20, background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.07)' }}>
               <div style={{ width:7, height:7, borderRadius:'50%', background:s.danger?(s.active?'#f87171':'#4ade80'):(s.active?'#4ade80':'#f87171') }} />
@@ -1134,13 +1154,173 @@ function SettingsTab() {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Misafirler Sekmesi
+// ─────────────────────────────────────────────────────────────
+const deviceLine = (d) => d ? [d.type, d.model, d.os, d.browser].filter(Boolean).join(' · ') : '—';
+
+function GuestsTab() {
+  const [guests,   setGuests]   = useState([]);
+  const [loading,  setLoading]  = useState(true);
+  const [search,   setSearch]   = useState('');
+  const [selected, setSelected] = useState(null);
+  const [toast,    setToast]    = useState(null);
+
+  const showToast = (msg, ok=true) => { setToast({msg,ok}); setTimeout(()=>setToast(null),3000); };
+
+  useEffect(() => onSnapshot(
+    query(collection(db,'users'), where('authType','==','guest')),
+    snap => {
+      const rows = snap.docs.map(d => ({ id:d.id, ...d.data() }));
+      rows.sort((a,b) => tsToMs(b.lastLoginAt) - tsToMs(a.lastLoginAt));
+      setGuests(rows); setLoading(false);
+    },
+    e => { showToast('Yüklenemedi: '+e.message, false); setLoading(false); },
+  ), []);
+
+  // Canlı listeden oku: yapılan değişiklikler hemen görünsün
+  const current = guests.find(g => g.id === selected) || null;
+  const s = search.trim().toLocaleLowerCase('tr');
+  const shown = !s ? guests : guests.filter(g =>
+    [g.displayName, ...(g.guestNames||[]), g.ipv4, g.ipv6, deviceLine(g.device)]
+      .some(v => v && v.toLocaleLowerCase('tr').includes(s)));
+  const narrow = useMedia('(max-width: 767px)');
+
+  return (
+    <div style={{ display:'flex', height:'100%', width:'100%', minHeight:0, flexDirection: narrow ? 'column' : 'row' }}>
+      {toast && <Toast {...toast} />}
+      <div style={{ width: narrow ? '100%' : 300, height: narrow ? '40%' : '100%', flexShrink:0, display:'flex', flexDirection:'column', minHeight:0, borderRight:'1px solid rgba(255,255,255,0.07)', borderBottom:'1px solid rgba(255,255,255,0.07)' }}>
+        <div style={{ padding:10 }}>
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="İsim, IP veya cihaz ara…"
+            style={{ width:'100%', boxSizing:'border-box', padding:'7px 10px', borderRadius:9, fontSize:12, border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.04)', color:'#e2e8f0', outline:'none' }} />
+          <p style={{ fontSize:10, color:'#64748b', margin:'6px 2px 0' }}>{guests.length} misafir</p>
+        </div>
+        <div style={{ flex:1, overflowY:'auto' }}>
+          {loading && <div style={{ display:'flex', justifyContent:'center', padding:20 }}><Spinner /></div>}
+          {!loading && shown.length===0 && <p style={{ fontSize:12, color:'#475569', textAlign:'center', padding:20 }}>Misafir yok.</p>}
+          {shown.map(g => (
+            <button key={g.id} onClick={()=>setSelected(g.id)}
+              style={{ width:'100%', textAlign:'left', padding:'9px 12px', border:'none', borderBottom:'1px solid rgba(255,255,255,0.04)', background:selected===g.id?'rgba(124,58,237,0.12)':'transparent', cursor:'pointer' }}>
+              <p style={{ fontSize:12, fontWeight:700, margin:0, color:g.isBanned?'#f87171':'#e2e8f0' }}>{g.isBanned?'🚫':'👋'} {g.displayName}</p>
+              <p style={{ fontSize:10, color:'#64748b', margin:'2px 0 0' }}>{deviceLine(g.device)}</p>
+              <p style={{ fontSize:10, color:'#475569', margin:'2px 0 0', fontFamily:'monospace', wordBreak:'break-all' }}>{g.ipv4||g.ipv6||'IP yok'} · {timeAgo(g.lastLoginAt)}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div style={{ flex:1, overflowY:'auto', padding:16, minHeight:0 }}>
+        {!current ? (
+          <p style={{ fontSize:13, color:'#334155', textAlign:'center', marginTop:40 }}>Bir misafir seç</p>
+        ) : (
+          <div style={{ display:'flex', flexDirection:'column', gap:12, maxWidth:500 }}>
+            <SectionBox title="Misafir Bilgileri" color="#facc15">
+              <InfoRow label="Şu anki isim"     value={current.displayName} />
+              <InfoRow label="Girdiği isimler"  value={(current.guestNames||[]).join(', ')} />
+              <InfoRow label="Giriş sayısı"     value={current.guestLoginCount} />
+              <InfoRow label="Cihaz"            value={deviceLine(current.device)} />
+              <InfoRow label="Ekran"            value={current.device?.screen} />
+              <InfoRow label="Dil"              value={current.device?.language} />
+              <InfoRow label="Saat dilimi"      value={current.device?.timezone} />
+              <InfoRow label="IP geçmişi"       value={(current.ipHistory||[]).join(', ')} mono />
+              <InfoRow label="User-Agent"       value={current.device?.userAgent} mono />
+            </SectionBox>
+            <UserDetail selected={current} onRefresh={()=>{}} onToast={showToast} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// WW API Sekmesi
+// ─────────────────────────────────────────────────────────────
+function WwApiTab() {
+  const [apiKey,  setApiKey]  = useState('');
+  const [base,    setBase]    = useState('');
+  const [saved,   setSaved]   = useState(null);
+  const [show,    setShow]    = useState(false);
+  const [busy,    setBusy]    = useState('');
+  const [result,  setResult]  = useState(null);
+
+  useEffect(() => {
+    getDoc(doc(db,'admin','config')).then(snap => {
+      const c = snap.data() || {};
+      setSaved(c); setApiKey(c.wwApiKey||''); setBase(c.wwApiBaseUrl||'');
+    }).catch(e => { setSaved({}); setResult({ ok:false, msg:'Ayar okunamadı: '+e.message }); });
+  }, []);
+
+  const values = () => ({ key: cleanApiKey(apiKey) || DEFAULT_WW_API_KEY, base: cleanBaseUrl(base) || DEFAULT_WW_API_BASE });
+  const validBase = !cleanBaseUrl(base) || /^https:\/\/[^\s/]+/.test(cleanBaseUrl(base));
+
+  const test = async () => {
+    setBusy('test'); setResult(null);
+    try {
+      const r = await wwFetch('/items/bodyPaints', {}, values());
+      if (!r.ok) throw new Error(r.status===401||r.status===403 ? `Anahtar reddedildi (${r.status})` : `API hatası (${r.status})`);
+      const data = await r.json();
+      if (!Array.isArray(data)) throw new Error('Beklenmeyen yanıt');
+      setResult({ ok:true, msg:`Çalışıyor ✓ (${data.length} body paint alındı)` });
+    } catch (e) { setResult({ ok:false, msg:e.message }); }
+    setBusy('');
+  };
+
+  const write = async (wwApiKey, wwApiBaseUrl, msg) => {
+    setBusy('save'); setResult(null);
+    try {
+      const patch = { wwApiKey, wwApiBaseUrl, wwApiUpdatedAt: serverTimestamp() };
+      await setDoc(doc(db,'admin','config'), patch, { merge:true });
+      setSaved(p => ({ ...p, wwApiKey, wwApiBaseUrl, wwApiUpdatedAt: Date.now() }));
+      setApiKey(wwApiKey); setBase(wwApiBaseUrl);
+      setResult({ ok:true, msg });
+    } catch (e) { setResult({ ok:false, msg:e.message }); }
+    setBusy('');
+  };
+
+  if (!saved) return <div style={{ display:'flex', justifyContent:'center', padding:40 }}><Spinner /></div>;
+
+  const field = { width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:9, fontSize:12, fontFamily:'monospace', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(0,0,0,0.3)', color:'#e2e8f0', outline:'none' };
+  const button = { flex:1, padding:'9px 0', borderRadius:9, border:'none', fontSize:12, fontWeight:700, cursor:'pointer' };
+
+  return (
+    <div style={{ maxWidth:520, padding:20, display:'flex', flexDirection:'column', gap:14 }}>
+      <SectionBox title="Wolvesville API" color="#34d399">
+        <p style={{ fontSize:12, color:'#64748b', margin:'0 0 12px' }}>
+          Kullanılan: <strong style={{ color:'#e2e8f0' }}>{saved.wwApiKey ? 'Özel anahtar' : 'Varsayılan anahtar'}</strong>
+          {saved.wwApiUpdatedAt && <> · güncellendi {formatDate(saved.wwApiUpdatedAt)}</>}
+        </p>
+        <p style={{ fontSize:11, color:'#94a3b8', margin:'0 0 5px' }}>API anahtarı (boş = varsayılan)</p>
+        <div style={{ display:'flex', gap:6, marginBottom:12 }}>
+          <input type={show?'text':'password'} value={apiKey} onChange={e=>{setApiKey(e.target.value);setResult(null);}} placeholder="Yeni bot anahtarı" autoComplete="off" spellCheck={false} style={field} />
+          <button onClick={()=>setShow(s=>!s)} style={{ ...button, flex:'0 0 44px', background:'rgba(255,255,255,0.06)' }}>{show?'🙈':'👁'}</button>
+        </div>
+        <p style={{ fontSize:11, color:'#94a3b8', margin:'0 0 5px' }}>API adresi (boş = {DEFAULT_WW_API_BASE})</p>
+        <input value={base} onChange={e=>{setBase(e.target.value);setResult(null);}} placeholder={DEFAULT_WW_API_BASE} spellCheck={false} style={field} />
+        {!validBase && <p style={{ fontSize:11, color:'#f87171', margin:'6px 0 0' }}>Adres https:// ile başlamalı.</p>}
+        <div style={{ display:'flex', gap:8, marginTop:12 }}>
+          <button onClick={test} disabled={!!busy||!validBase} style={{ ...button, background:'rgba(96,165,250,0.12)', color:'#60a5fa' }}>{busy==='test'?<Spinner size={13}/>:'🧪 Test Et'}</button>
+          <button onClick={()=>write(cleanApiKey(apiKey), cleanBaseUrl(base), 'Kaydedildi ✓ Açık olan tüm cihazlar yeni ayarı kullanıyor.')} disabled={!!busy||!validBase} style={{ ...button, background:'#7c3aed', color:'#fff' }}>{busy==='save'?<Spinner size={13}/>:'Kaydet'}</button>
+        </div>
+        <button onClick={()=>window.confirm('Varsayılan WW API ayarına dönülsün mü?') && write('', '', 'Varsayılana dönüldü ✓')} disabled={!!busy}
+          style={{ marginTop:8, background:'none', border:'none', color:'#64748b', fontSize:11, cursor:'pointer', padding:0 }}>↺ Varsayılana dön</button>
+        {result && <p style={{ fontSize:12, margin:'10px 0 0', color:result.ok?'#4ade80':'#f87171' }}>{result.msg}</p>}
+      </SectionBox>
+      <p style={{ fontSize:11, color:'#475569', lineHeight:1.6 }}>
+        API çağrıları kullanıcının tarayıcısından yapıldığı için anahtar gizli değildir; sızarsa buradan yenisiyle değiştir.
+      </p>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
 // Ana Admin Bileşeni
 // ─────────────────────────────────────────────────────────────
 const TABS = [
   {id:'stats',     label:'📊 İstatistik'},
   {id:'users',     label:'👥 Kullanıcılar'},
+  {id:'guests',    label:'👋 Misafirler'},
   {id:'rooms',     label:'🚪 Odalar'},
   {id:'broadcast', label:'📢 Bildirim'},
+  {id:'wwapi',     label:'🔌 WW API'},
   {id:'settings',  label:'⚙️ Ayarlar'},
 ];
 
@@ -1183,6 +1363,8 @@ export default function Admin() {
         {tab==='stats'     && <div style={{flex:1,overflowY:'auto'}}><StatsTab /></div>}
         {tab==='users'     && <div style={{flex:1,display:'flex',minHeight:0,overflow:'hidden'}}><UsersTab /></div>}
         {tab==='rooms'     && <div style={{flex:1,display:'flex',flexDirection:'column',minHeight:0,overflow:'hidden'}}><RoomsTab /></div>}
+        {tab==='guests'    && <div style={{flex:1,display:'flex',minHeight:0,height:'calc(100dvh - 90px)',overflow:'hidden'}}><GuestsTab /></div>}
+        {tab==='wwapi'     && <div style={{flex:1,overflowY:'auto'}}><WwApiTab /></div>}
         {tab==='broadcast' && <div style={{flex:1,overflowY:'auto'}}><BroadcastTab /></div>}
         {tab==='settings'  && <div style={{flex:1,overflowY:'auto'}}><SettingsTab /></div>}
       </div>

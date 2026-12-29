@@ -1,0 +1,86 @@
+/* Cihaz düzenleri: telefon < 700px ≤ tablet < 1100px ≤ PC.
+   Bileşenler satır içi stil kullandığı için ezmelerde !important gerekir. */
+
+/* ── Menü ── */
+.app-body.has-nav { padding-bottom: calc(60px + env(safe-area-inset-bottom)) !important; }
+.app-nav { height: calc(60px + env(safe-area-inset-bottom)) !important; }
+@media (min-width: 700px) {
+  .app-body.has-nav { padding: 0 0 0 84px !important; }
+  .app-nav { flex-direction: column; justify-content: flex-start; gap: 8px; right: auto !important; top: 0; width: 84px; height: auto !important; padding: 16px 0 !important; border-top: none !important; border-right: 1px solid rgba(255,255,255,0.07); }
+  .app-nav > button { flex: 0 0 64px !important; }
+}
+@media (min-width: 1100px) {
+  .app-body.has-nav { padding-left: 200px !important; }
+  .app-nav { width: 200px; padding: 20px 12px !important; }
+  .app-nav > button { flex: 0 0 48px !important; flex-direction: row !important; justify-content: flex-start !important; gap: 12px !important; padding: 0 14px; }
+  .app-nav > button span:nth-child(2) { font-size: 12px !important; }
+}
+
+/* ── Dokunmatik ── */
+@media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
+@media (hover: hover) { button:not(:disabled):hover { filter: brightness(1.15); } }
+button:focus-visible, input:focus-visible { outline: 2px solid #a78bfa; outline-offset: 2px; }
+
+/* ── Alttan açılan pencereler: geniş ekranda ortada ── */
+@media (min-width: 700px) {
+  .sheet { align-items: center !important; padding: 24px; }
+  .sheet > div { border-radius: 20px !important; margin: 0 !important; max-height: 86dvh !important; overflow-y: auto; }
+}
+
+/* ── Sayfalar ── */
+@media (min-width: 700px) {
+  .page-col { max-width: 720px !important; padding: 28px 24px 40px !important; }
+  .shop-list { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .home-body { width: 100%; max-width: 1240px; margin: 0 auto; }
+}
+@media (min-width: 900px) {
+  .home-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  .home-body > * { grid-column: 1 / -1; }
+  .home-body > .home-sec { grid-column: auto; align-self: start; }
+}
+@media (min-width: 1000px) {
+  .page-col { max-width: 1040px !important; }
+  .page-col.profile { display: block !important; columns: 2; column-gap: 20px; }
+  .page-col.profile > * { break-inside: avoid; }
+  .page-col.profile > p:first-child { column-span: all; }
+}
+
+/* ── Oyun tahtaları ── */
+.xox-board { width: min(84vw, 300px) !important; }
+.xox-board > button { width: 100% !important; height: auto !important; aspect-ratio: 1; }
+.mem-board { max-width: 420px !important; }
+.chess-w { max-width: 480px !important; }
+@media (min-width: 700px) {
+  .xox-board { width: clamp(240px, calc(100dvh - 420px), 420px) !important; }
+  .mem-board { max-width: clamp(320px, calc(100dvh - 370px), 560px) !important; }
+  .chess-w { max-width: clamp(320px, calc(100dvh - 400px), 600px) !important; }
+}
+
+/* ── Yan yana düzen: PC, tablet yatay, telefon yatay ── */
+.game-side { display: none; }
+@media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
+  .room-shell { display: grid !important; grid-template-columns: minmax(240px, 42%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .room-stage { grid-column: 1; grid-row: 1 / -1; height: 100% !important; }
+  .room-tabs { grid-column: 2; grid-row: 1; }
+  .room-main { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
+  .wd-shell { flex-direction: row !important; }
+  .wd-shell > .wd-stage { flex: 0 0 42% !important; max-height: none !important; }
+  .wd-shell > .wd-panel { border-top: none !important; border-left: 1px solid rgba(255,255,255,0.08); min-width: 0; }
+  .game-side { display: flex; flex-direction: column; width: clamp(240px, 30%, 380px); border-left: 1px solid rgba(255,255,255,0.08); min-height: 0; }
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .room-stage > .stage-avatar > * , .wd-stage .stage-avatar > * { transform: scale(1.5); transform-origin: bottom center; }
+}
+@media (min-width: 700px) {
+  .thumb-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)) !important; }
+}
+
+.game-side div { min-width: 0; }
+.game-side input { width: 100%; }
+
+/* ── Alçak ekran (telefon yatay): tahtalar yüksekliğe sığar ── */
+@media (max-height: 500px) {
+  .xox-board { width: min(300px, 62dvh) !important; }
+  .mem-board { max-width: 74dvh !important; }
+  .chess-w { max-width: 64dvh !important; }
+}

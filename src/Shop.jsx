@@ -54,14 +54,14 @@ export default function Shop() {
   return (
     <div style={{ minHeight: '100dvh', background: '#030712', color: '#e2e8f0' }}>
       {toast && <Toast {...toast} />}
-      <div style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px 32px', display: 'flex', flexDirection: 'column', gap: 0 }}>
+      <div className="page-col" style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px 32px', display: 'flex', flexDirection: 'column', gap: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
           <p style={{ fontSize: 20, fontWeight: 800, color: '#e2e8f0' }}>Mağaza</p>
           <div style={{ padding: '7px 14px', borderRadius: 12, background: 'rgba(234,179,8,0.1)', border: '1px solid rgba(234,179,8,0.25)' }}>
             <span style={{ fontSize: 14, fontWeight: 700, color: '#fbbf24' }}>🪙 {coins.toLocaleString()}</span>
           </div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="shop-list" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {SHOP_ITEMS.map(item => {
             const raw = userDoc?.[item.field];
             const curVal = typeof raw === 'number' ? raw : item.defaultVal;

@@ -4,7 +4,6 @@
  *  - Oda açmak ücretsiz (0 altın)
  *  - Her tekrar oynada bahis belirlenir (0–100)
  *  - Kazanan tüm bahisi alır
- *  - Kaybeden koyduğunun %20'sini geri alır
  *  - Beraberde her iki taraf koyduklarını geri alır
  *  - Oyundan çıkan/atılan taraf parayı kayıpeder, kalan kazanır
  *
@@ -20,6 +19,7 @@ import {
   onSnapshot, query, orderBy, serverTimestamp, runTransaction, limit,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import useMedia from './useMedia';
 import { useAuth } from './App';
 import { loadItems } from './ItemCache';
 import { buildSlugMap } from './utils';
@@ -42,15 +42,21 @@ import Chess, {
   applyChessMove,
   applyChessTimeout,
   restartChess,
+  stopChessClock,
 } from './games/Chess';
 
+import { settleGameBet, changeGameState, systemMessage } from './games/match';
+import { syncServerTime, serverNow } from './games/serverTime';
+
 /* ── Sabitler ─────────────────────────────────────────── */
-const HEARTBEAT_MS = 20000;
 const MAX_BET = 500;
 const MIN_BET = 10;
 const MIN_TIME_MS = 1 * 60 * 1000;   // 1 dk
 const MAX_TIME_MS = 30 * 60 * 1000;  // 30 dk
 const DEFAULT_TIME_MS = 10 * 60 * 1000; // 10 dk
+
+/** Bahis ya 0'dır ya da en az MIN_BET */
+const clampBet = (v, max) => (v <= 0 || max < MIN_BET ? 0 : Math.min(Math.max(v, MIN_BET), max));
 
 /* ── Oyun kaydı ───────────────────────────────────────── */
 const GAME_REGISTRY = {
@@ -99,6 +105,14 @@ function timeAgo(ts) {
   return `${Math.floor(diff / 3600000)} sa`;
 }
 
+/** Kullanıcının hâlâ açık olan oyun odası (kapanmış eski kayıtlar sayılmaz) */
+async function findActiveGameRoom(uid) {
+  const id = (await getDoc(doc(db, 'users', uid))).data()?.activeGameRoomId;
+  if (!id) return null;
+  const room = await getDoc(doc(db, 'game_rooms', id));
+  return room.exists() && room.data().isActive ? id : null;
+}
+
 export function genGameRoomCode() {
   return Math.random().toString(36).slice(2, 6).toUpperCase();
 }
@@ -143,7 +157,7 @@ function BetModal({ myCoins, onConfirm, onCancel, isChess = false, currentTimeLi
       <div style={{ width: '100%', maxWidth: 320, background: '#13131f', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 20, padding: '28px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
         <p style={{ fontSize: 17, fontWeight: 800, color: '#e2e8f0', textAlign: 'center' }}>para yatır</p>
         <p style={{ fontSize: 12, color: '#475569', textAlign: 'center', marginTop: -8 }}>
-          Kazanan tüm parayı alır · Kaybeden %20 geri alır · Beraberlikte iade
+          Kazanan tüm parayı alır · Beraberlikte iade
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -152,7 +166,7 @@ function BetModal({ myCoins, onConfirm, onCancel, isChess = false, currentTimeLi
             <span style={{ fontSize: 13, fontWeight: 800, color: '#fbbf24' }}>🪙 {bet}</span>
           </div>
           <input type="range" min={0} max={maxBet} value={bet}
-            onChange={e => setBet(Number(e.target.value))}
+            onChange={e => setBet(clampBet(Number(e.target.value), maxBet))}
             style={{ width: '100%', accentColor: '#7c3aed' }} />
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#334155' }}>
             <span>0</span><span>{maxBet}</span>
@@ -244,6 +258,10 @@ export function CreateGameRoomModal({ onClose, onCreated, coins, userDoc, user }
     if (initialBet > myCoins) { setErr('Yetersiz altın'); return; }
     setBusy(true);
     try {
+      if (await findActiveGameRoom(user.uid)) {
+        setErr('Zaten açık bir oyun odan var. Önce ondan çık.');
+        return;
+      }
       const displayName = userDoc?.displayName || `user#${user.uid.slice(-4)}`;
       const finalName = roomName.trim() || `#${genGameRoomCode()}`;
       const shownOwner = isAnon ? 'Anonim' : displayName;
@@ -282,7 +300,7 @@ export function CreateGameRoomModal({ onClose, onCreated, coins, userDoc, user }
   };
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+    <div className="sheet" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
       <div onClick={e => e.stopPropagation()} style={{ width: '90%', maxWidth: '500px',margin : 'auto', background: '#13131f', borderRadius: '20px 20px 0 0', border: '1px solid rgba(255,255,255,0.1)', padding: '28px 24px 44px', display: 'flex', flexDirection: 'column', gap: 14 ,maxHeight: '90vh',overflowY:"auto"}}>
         <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)', margin: '0 auto -4px' }} />
         <p style={{ fontSize: 18, fontWeight: 800, color: '#e2e8f0', textAlign: 'center' }}>🎮 Oyun Odası Kur</p>
@@ -345,7 +363,7 @@ export function CreateGameRoomModal({ onClose, onCreated, coins, userDoc, user }
             </span>
           </div>
           <input type="range" min={0} max={maxBet} value={initialBet}
-            onChange={e => { setInitialBet(Number(e.target.value)); setErr(''); }}
+            onChange={e => { setInitialBet(clampBet(Number(e.target.value), maxBet)); setErr(''); }}
             style={{ width: '100%', accentColor: '#f59e0b', marginBottom: 8 }} />
           <div style={{ display: 'flex', gap: 6 }}>
             {[0, 10, 50, 100, 500].filter(v => v <= maxBet).map(v => (
@@ -527,12 +545,7 @@ function RoomAdminTab({ roomId, roomData, myUid, myName, onClose }) {
 
   const closeRoom = async () => {
     setBusy(true);
-    try {
-      if (roomData?.participantId)
-        await updateDoc(doc(db, 'users', roomData.participantId), { activeGameRoomId: null }).catch(() => { });
-      await updateDoc(doc(db, 'game_rooms', roomId), { isActive: false });
-      onClose();
-    } catch { }
+    await onClose();
     setBusy(false);
   };
 
@@ -577,13 +590,16 @@ export default function GameRoom() {
   const [toast, setToast] = useState(null);
   const [tab, setTab] = useState('game');
   const [unreadChat, setUnreadChat] = useState(0);
+  // Geniş ekranda sohbet oyunun yanında sürekli açık
+  const wide = useMedia('(min-width: 900px), (orientation: landscape) and (min-width: 600px)');
+  const wideRef = useRef(wide);
+  useEffect(() => { wideRef.current = wide; if (wide) setUnreadChat(0); }, [wide]);
   const [betModal, setBetModal] = useState(false); // tekrar oyna basınca açılır
 
   // slug map for avatars
   const [slugMap, setSlugMap] = useState({});
   const [itemsReady, setItemsReady] = useState(false);
 
-  const heartbeatRef = useRef(null);
   const roomConfirmedRef = useRef(false);
   const joiningRef = useRef(false);
   const tabRef = useRef('game');
@@ -656,36 +672,26 @@ export default function GameRoom() {
     );
   }, [activeRoomId, user?.uid, setView]); // eslint-disable-line
 
-  /* ── Heartbeat ─────────────────────────────────────── */
+  /* ── Sunucu saati (satranç) ────────────────────────── */
+  // Periyodik heartbeat yok: kimse okumuyordu, ücretsiz kotayı harcıyordu
   useEffect(() => {
-    if (!activeRoomId || !user?.uid) return;
-    const write = async (online = true) => {
-      try {
-        await setDoc(doc(db, 'game_rooms', activeRoomId, 'presence', user.uid), { online, lastSeen: serverTimestamp() }, { merge: true });
-        if (online) updateDoc(doc(db, 'game_rooms', activeRoomId), { lastActivity: serverTimestamp() }).catch(() => { });
-      } catch { }
-    };
-    write(true);
-    heartbeatRef.current = setInterval(() => write(true), HEARTBEAT_MS);
-    const onBlur = () => write(false);
-    const onFocus = () => write(true);
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('focus', onFocus);
-    return () => { clearInterval(heartbeatRef.current); window.removeEventListener('blur', onBlur); window.removeEventListener('focus', onFocus); write(false); };
+    if (activeRoomId && user?.uid) syncServerTime(activeRoomId, user.uid);
   }, [activeRoomId, user?.uid]);
 
   /* ── Unread chat ───────────────────────────────────── */
   const lastSeenMsgRef = useRef(null);
   useEffect(() => {
     if (!activeRoomId) return;
+    let first = true;
     return guardedSnapshot(
       () => query(collection(db, 'game_rooms', activeRoomId, 'messages'), orderBy('createdAt', 'desc'), limit(1)),
       snap => {
+        const isFirst = first; first = false;
         if (!snap.empty) {
           const msg = { id: snap.docs[0].id, ...snap.docs[0].data() };
           if (msg.id === lastSeenMsgRef.current) return;
           lastSeenMsgRef.current = msg.id;
-          if (tabRef.current !== 'chat' && msg.uid !== user?.uid && msg.uid !== 'system')
+          if (!isFirst && !wideRef.current && tabRef.current !== 'chat' && msg.uid !== user?.uid && msg.uid !== 'system')
             setUnreadChat(p => p + 1);
         }
       },
@@ -696,14 +702,23 @@ export default function GameRoom() {
   useEffect(() => {
     const joinId = sessionStorage.getItem('ww_game_join');
     if (!joinId || !user?.uid) return;
-    if (sessionStorage.getItem('ww_game_room')) { sessionStorage.removeItem('ww_game_join'); return; }
     sessionStorage.removeItem('ww_game_join');
-    getDoc(doc(db, 'game_rooms', joinId)).then(async snap => {
+    (async () => {
+      const current = await findActiveGameRoom(user.uid);
+      if (current && current !== joinId) {
+        showToast('Önce mevcut oyun odandan çıkmalısın!', false);
+        sessionStorage.setItem('ww_game_room', current);
+        setActiveRoomId(current);
+        return;
+      }
+      sessionStorage.removeItem('ww_game_room');
+      setActiveRoomId(joinId);
+      const snap = await getDoc(doc(db, 'game_rooms', joinId));
       if (!snap.exists() || !snap.data().isActive) { showToast('Oda artık mevcut değil 🔒', false); setActiveRoomId(null); setView(VIEWS.HOME); return; }
       const rd = snap.data();
       if (rd.participantId && rd.participantId !== user.uid) { showToast('Oda dolu 🔒', false); setActiveRoomId(null); setView(VIEWS.HOME); return; }
       await joinRoom({ id: snap.id, ...rd }, '__verified__');
-    }).catch(() => { setActiveRoomId(null); setView(VIEWS.HOME); });
+    })().catch(() => { setActiveRoomId(null); setView(VIEWS.HOME); });
   }, [user?.uid]); // eslint-disable-line
 
   /* ── Katıl ─────────────────────────────────────────── */
@@ -716,7 +731,7 @@ export default function GameRoom() {
       return;
     }
     const existingSnap = await getDoc(doc(db, 'users', user.uid)).catch(() => null);
-    const existingId = existingSnap?.data()?.activeGameRoomId;
+    const existingId = await findActiveGameRoom(user.uid).catch(() => existingSnap?.data()?.activeGameRoomId);
     if (existingId && existingId !== room.id) {
       showToast('Önce mevcut oyun odandan çıkmalısın!', false);
       if (!sessionStorage.getItem('ww_game_room')) setActiveRoomId(null);
@@ -739,51 +754,45 @@ export default function GameRoom() {
       }
     }
 
+    if (pendingBet > 0 && !window.confirm(`Bu odada bahis var: ${pendingBet} altın. Katılınca bakiyenden kesilir. Onaylıyor musun?`)) {
+      setActiveRoomId(null); setView(VIEWS.HOME);
+      return;
+    }
+
     joiningRef.current = true;
     try {
       const displayName = userDoc?.displayName || `user#${user.uid.slice(-4)}`;
       const roomRef = doc(db, 'game_rooms', room.id);
+      const ownerRef = doc(db, 'users', room.ownerId);
+      const meRef = doc(db, 'users', user.uid);
 
-      if (pendingBet > 0) {
-        // Transaction: hem owner'dan hem participant'tan kes, currentBet yaz
-        await runTransaction(db, async tx => {
-          const snap = await tx.get(roomRef);
-          if (!snap.exists() || !snap.data().isActive) throw new Error('Oda kopuk');
-          if (snap.data().participantId) throw new Error('ODA_DOLU');
-          const oSnap = await tx.get(doc(db, 'users', room.ownerId));
-          const pSnap = await tx.get(doc(db, 'users', user.uid));
-          const oCoins = oSnap.data()?.coins ?? 0;
-          const pCoins = pSnap.data()?.coins ?? 0;
-          if (oCoins < pendingBet || pCoins < pendingBet) throw new Error('INSUFFICIENT');
-          tx.update(doc(db, 'users', room.ownerId), { coins: oCoins - pendingBet });
-          tx.update(doc(db, 'users', user.uid), { coins: pCoins - pendingBet, activeGameRoomId: room.id });
-          tx.update(roomRef, {
-            participantId: user.uid, participantName: displayName, joinedAt: serverTimestamp(),
-            playerO: { uid: user.uid, name: displayName, equippedItems: userDoc?.equippedItems || null },
-            currentBet: pendingBet, pendingBet: 0,
-          });
-        });
-      } else {
-        await runTransaction(db, async tx => {
-          const snap = await tx.get(roomRef);
-          if (!snap.exists() || !snap.data().isActive) throw new Error('Oda kopuk');
-          if (snap.data().participantId) throw new Error('ODA_DOLU');
-          tx.update(roomRef, {
-            participantId: user.uid, participantName: displayName, joinedAt: serverTimestamp(),
-            playerO: { uid: user.uid, name: displayName, equippedItems: userDoc?.equippedItems || null },
-          });
-        });
-        await updateDoc(doc(db, 'users', user.uid), { activeGameRoomId: room.id });
-      }
+      // Bahis kesintisi, koltuk ve aktif oda kaydı tek işlemde
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(roomRef);
+        if (!snap.exists() || !snap.data().isActive) throw new Error('Oda kopuk');
+        if (snap.data().participantId) throw new Error('ODA_DOLU');
+        const seat = {
+          participantId: user.uid, participantName: displayName, joinedAt: serverTimestamp(),
+          playerO: { uid: user.uid, name: displayName, equippedItems: userDoc?.equippedItems || null },
+        };
+        const mine = { activeGameRoomId: room.id };
+        if (pendingBet > 0) {
+          const oCoins = (await tx.get(ownerRef)).data()?.coins ?? 0;
+          const pCoins = (await tx.get(meRef)).data()?.coins ?? 0;
+          if (oCoins < pendingBet) throw new Error('OWNER_INSUFFICIENT');
+          if (pCoins < pendingBet) throw new Error('INSUFFICIENT');
+          tx.update(ownerRef, { coins: oCoins - pendingBet });
+          mine.coins = pCoins - pendingBet;
+          Object.assign(seat, { currentBet: pendingBet, pendingBet: 0 });
+        }
+        tx.update(meRef, mine);
+        tx.update(roomRef, seat);
+      });
 
       sessionStorage.setItem('ww_game_room', room.id);
       setActiveRoomId(room.id);
       const betMsg = pendingBet > 0 ? ` 🪙 ${pendingBet} bahis ile` : '';
-      await addDoc(collection(db, 'game_rooms', room.id, 'messages'), {
-        uid: 'system', displayName: 'Sistem',
-        text: `${displayName} odaya katıldı!${betMsg} Oyun başlıyor ⚡`,
-        createdAt: serverTimestamp(),
-      });
+      await systemMessage(room.id, `${displayName} odaya katıldı!${betMsg} Oyun başlıyor ⚡`);
       showToast(pendingBet > 0 ? `Oyuna katıldın! 🪙${pendingBet} bahis kesildi` : 'Oyun odasına katıldın! 🎮');
     } catch (e) {
       joiningRef.current = false;
@@ -791,6 +800,7 @@ export default function GameRoom() {
       if (e.message === 'ODA_DOLU') showToast('Oda dolu 😔', false);
       else if (e.message === 'Oda kopuk') showToast('Oda kapanmış 🔒', false);
       else if (e.message === 'INSUFFICIENT') showToast('Yetersiz altın', false);
+      else if (e.message === 'OWNER_INSUFFICIENT') showToast('Oda sahibinin bakiyesi bahse yetmiyor', false);
       else showToast(e.message || 'Katılım başarısız', false);
       setView(VIEWS.HOME);
       return;
@@ -798,305 +808,187 @@ export default function GameRoom() {
     setTimeout(() => { joiningRef.current = false; }, 2000);
   };
 
-  /* ── Bahis dağıtımı ────────────────────────────────── */
-  // Bahis mantığı:
-  //   Her raund başlangıcında her iki oyuncudan da `bet` kesilir → pot = bet * 2
-  //   Kazanan tüm potu alır  → net +bet
-  //   Kaybeden zaten kesilmişti  → net -bet
-  //   Beraberde ikisi de kendi bet'ini geri alır → net 0
-  //   Çıkma: çıkan kaybeder (zaten kesildi), kalan potu alır → net +bet
-  const settleBet = useCallback(async (winnerRole, quitterRole = null) => {
-    if (!roomData) return;
-    const bet = roomData.currentBet || 0;
-    if (bet <= 0) return;
+  /* ── Oyun sonu ─────────────────────────────────────── */
+  const finishGame = useCallback(async (text) => {
+    // Önce bahis: sohbet mesajı yazılamasa da para dağıtılsın
+    await settleGameBet(activeRoomId).catch(() => showToast('Bahis dağıtılamadı', false));
+    await systemMessage(activeRoomId, text);
+  }, [activeRoomId, showToast]);
 
-    const ownerUid = roomData.ownerId;
-    const partUid = roomData.participantId;
-    const ownerName = roomData.ownerName || 'X';
-    const partName = roomData.participantName || 'O';
-    const gameName = GAME_REGISTRY[roomData.gameType]?.label || 'Oyun';
-    if (!ownerUid || !partUid) return;
-
-    // ownerDelta / partDelta: raund başında zaten -bet kesildi.
-    // Kazanan için ek +pot (bet*2), beraberlikte ek +bet (kendi koyduğu geri)
-    let ownerDelta = 0;
-    let partDelta = 0;
-    let resultText = '';
-    let ownerWon = null; // true | false | null(berabere)
-    let partWon = null;
-    let ownerMsg = '';
-    let partMsg = '';
-
-    if (quitterRole) {
-      if (quitterRole === 'X') {
-        partDelta = bet * 2;           // kalan potu alır
-        resultText = `${partName} kazandı (rakip çıktı) — 🪙 +${bet}`;
-        ownerWon = false; ownerMsg = 'Oyundan çıktın — bahis kaybedildi';
-        partWon = true; partMsg = `${ownerName} oyundan çıktı — kazandın! 🎉`;
-      } else {
-        ownerDelta = bet * 2;
-        resultText = `${ownerName} kazandı (rakip çıktı) — 🪙 +${bet}`;
-        ownerWon = true; ownerMsg = `${partName} oyundan çıktı — kazandın! 🎉`;
-        partWon = false; partMsg = 'Oyundan çıktın — bahis kaybedildi';
-      }
-    } else if (winnerRole === 'draw') {
-      ownerDelta = bet;   // koyduğunu geri al
-      partDelta = bet;
-      resultText = 'Berabere! Bahisler iade edildi 🤝';
-      ownerWon = null; ownerMsg = 'Berabere — bahis iade edildi';
-      partWon = null; partMsg = 'Berabere — bahis iade edildi';
-    } else if (winnerRole === 'X') {
-      ownerDelta = bet * 2;
-      resultText = `${ownerName} kazandı — 🪙 +${bet}`;
-      ownerWon = true; ownerMsg = `Kazandın! +🪙${bet} 🎉`;
-      partWon = false; partMsg = `${ownerName} kazandı — 🪙${bet} kaybedildi`;
-    } else if (winnerRole === 'O') {
-      partDelta = bet * 2;
-      resultText = `${partName} kazandı — 🪙 +${bet}`;
-      ownerWon = false; ownerMsg = `${partName} kazandı — 🪙${bet} kaybedildi`;
-      partWon = true; partMsg = `Kazandın! +🪙${bet} 🎉`;
-    }
-
-    // Transaction ile güvenli güncelleme
-    try {
-      await runTransaction(db, async tx => {
-        const oSnap = await tx.get(doc(db, 'users', ownerUid));
-        const pSnap = await tx.get(doc(db, 'users', partUid));
-        const oCoins = oSnap.data()?.coins ?? 0;
-        const pCoins = pSnap.data()?.coins ?? 0;
-        if (ownerDelta > 0)
-          tx.update(doc(db, 'users', ownerUid), { coins: oCoins + ownerDelta });
-        if (partDelta > 0)
-          tx.update(doc(db, 'users', partUid), { coins: pCoins + partDelta });
-      });
-    } catch { return; }
-
-    // Sohbet bildirimi
-    if (resultText) {
-      addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), {
-        uid: 'system', displayName: 'Sistem', text: `🪙 ${resultText}`, createdAt: serverTimestamp(),
-      }).catch(() => { });
-    }
-
-    // Bildirimler koleksiyonu — her iki oyuncuya bet_result
-    const notifBase = { type: 'bet_result', read: false, createdAt: serverTimestamp() };
-    addDoc(collection(db, 'notifications'), {
-      ...notifBase, userId: ownerUid,
-      data: { message: ownerMsg, bet, delta: ownerDelta - bet, won: ownerWon, gameName, roomName: roomData.roomName || '' },
-    }).catch(() => { });
-    addDoc(collection(db, 'notifications'), {
-      ...notifBase, userId: partUid,
-      data: { message: partMsg, bet, delta: partDelta - bet, won: partWon, gameName, roomName: roomData.roomName || '' },
-    }).catch(() => { });
-
-    // Bahisi sıfırla
-    updateDoc(doc(db, 'game_rooms', activeRoomId), { currentBet: 0 }).catch(() => { });
-  }, [roomData, activeRoomId]);
+  const winText = useCallback((winner) => {
+    if (winner === 'draw') return 'Berabere! 🤝';
+    const p = winner === 'X' ? roomData?.playerX : roomData?.playerO;
+    return `${p?.name || winner} kazandı! 🎉`;
+  }, [roomData]);
 
   /* ── Hamle ─────────────────────────────────────────── */
   const handleMove = useCallback(async (moveData) => {
     if (!activeRoomId || !roomData || !myRole) return;
 
     const gameType = roomData.gameType || 'tictactoe';
-    let newState;
-
-    if (gameType === 'chess') {
-      // Teslim ol
-      if (moveData?.resign) {
-        const winner = myRole === 'X' ? 'O' : 'X';
-        newState = {
-          ...roomData.gameState,
-          winner,
-          winReason: 'resign',
-          scoreX: winner === 'X' ? (roomData.gameState.scoreX || 0) + 1 : (roomData.gameState.scoreX || 0),
-          scoreO: winner === 'O' ? (roomData.gameState.scoreO || 0) + 1 : (roomData.gameState.scoreO || 0),
-        };
-      } else {
-        newState = applyChessMove(roomData.gameState, moveData);
-        // Hamle yapılınca açık beraberlik teklifini temizle
-        if (newState !== roomData.gameState && newState.drawOffer) {
-          newState = { ...newState, drawOffer: null };
-        }
-      }
-    } else if (gameType === 'memory') {
-      newState = applyMemoryMove(roomData.gameState, moveData, myRole);
-    } else {
-      newState = applyTicTacToeMove(roomData.gameState, moveData, myRole);
-    }
-
-    if (newState === roomData.gameState) return;
-
     try {
-      await updateDoc(doc(db, 'game_rooms', activeRoomId), { gameState: newState, lastActivity: serverTimestamp() });
-
-      // Memory: mismatch durumunda 1sn sonra kartları kapat
-      if (gameType === 'memory' && newState.mismatch) {
-        setTimeout(async () => {
-          try {
-            const snap = await getDoc(doc(db, 'game_rooms', activeRoomId));
-            if (!snap.exists()) return;
-            const cur = snap.data().gameState;
-            if (!cur?.mismatch) return;
-            const resolved = resolveMemoryMismatch(cur);
-            await updateDoc(doc(db, 'game_rooms', activeRoomId), { gameState: resolved, lastActivity: serverTimestamp() });
-          } catch { }
-        }, 900);
+      // Teslim: sıra rakipte de olabilir, güncel state üzerinden yazılır
+      if (gameType === 'chess' && moveData?.resign) {
+        const winner = myRole === 'X' ? 'O' : 'X';
+        const done = await changeGameState(activeRoomId, gs => gs.winner ? null : {
+          ...stopChessClock(gs), winner, winReason: 'resign', drawOffer: null,
+          scoreX: (gs.scoreX || 0) + (winner === 'X' ? 1 : 0),
+          scoreO: (gs.scoreO || 0) + (winner === 'O' ? 1 : 0),
+        });
+        if (done) await finishGame(winText(winner));
+        return;
       }
 
-      // Oyun bitti mi?
-      if (newState.winner) {
-        const w = newState.winner;
-        const winnerName = w === 'X' ? (roomData.playerX?.name || 'X') : w === 'draw' ? null : (roomData.playerO?.name || 'O');
-        const text = w === 'draw' ? 'Berabere! 🤝' : `${winnerName} kazandı! 🎉`;
-        await addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text, createdAt: serverTimestamp() });
-        await settleBet(w);
-      }
-    } catch { }
-  }, [activeRoomId, roomData, myRole, settleBet]);
+      const apply = gameType === 'chess' ? applyChessMove
+        : gameType === 'memory' ? applyMemoryMove : applyTicTacToeMove;
+      // Güncel veri üzerinde uygulanır: rakibin teslimi/teklifi eski durumla ezilmez
+      const done = await changeGameState(activeRoomId, (gs, room) => {
+        if (!room.participantId) return null;
+        const next = apply(gs, moveData, myRole);
+        return next === gs ? null : next;
+      });
+      if (done?.winner) await finishGame(winText(done.winner));
+    } catch { showToast('Hamle gönderilemedi', false); }
+  }, [activeRoomId, roomData, myRole, finishGame, winText, showToast]);
+
+  /* ── Hafıza: eşleşmeyen kartları kapat ─────────────── */
+  // Hamleyi yapan kapatır; uygulamadan çıkarsa rakip devralır (oyun kilitlenmesin)
+  const mismatchKey = roomData?.gameState?.mismatch?.join('-') || null;
+  useEffect(() => {
+    if (!activeRoomId || !myRole || !mismatchKey) return;
+    const iMoved = roomData?.gameState?.turn !== myRole;
+    const id = setInterval(() => {
+      changeGameState(activeRoomId, gs => (
+        gs?.mismatch?.join('-') === mismatchKey ? resolveMemoryMismatch(gs) : null
+      )).catch(() => {});
+    }, iMoved ? 900 : 2500);
+    return () => clearInterval(id);
+  }, [activeRoomId, myRole, mismatchKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ── Dağıtılmamış bahis (kazanan cihaz bağlantıyı kaybettiyse) ── */
+  const unsettled = !!(roomData?.gameState?.winner && roomData?.currentBet > 0);
+  useEffect(() => {
+    if (!activeRoomId || !myRole || !unsettled) return;
+    const id = setInterval(() => { settleGameBet(activeRoomId).catch(() => {}); }, 4000);
+    return () => clearInterval(id);
+  }, [activeRoomId, myRole, unsettled]);
 
   /* ── Satranç Timeout ─────────────────────────────────── */
   const handleTimeout = useCallback(async (timedOutRole) => {
-    if (!activeRoomId || !roomData) return;
-    if (roomData.gameState?.winner) return;
-    const newState = applyChessTimeout(roomData.gameState, timedOutRole);
+    if (!activeRoomId) return;
     try {
-      await updateDoc(doc(db, 'game_rooms', activeRoomId), { gameState: newState, lastActivity: serverTimestamp() });
-      const winner = newState.winner;
-      const winnerName = winner === 'X' ? (roomData.playerX?.name || 'Beyaz') : (roomData.playerO?.name || 'Siyah');
-      await addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), {
-        uid: 'system', displayName: 'Sistem',
-        text: `⏱ Süre doldu! ${winnerName} kazandı! 🎉`,
-        createdAt: serverTimestamp(),
+      // Cihaz saati yanlışsa haksız yere süre bitirilmesin
+      await syncServerTime(activeRoomId, user.uid);
+      const done = await changeGameState(activeRoomId, gs => {
+        if (gs.winner || gs.turn !== timedOutRole || !gs.gameStarted) return null;
+        const left = (timedOutRole === 'X' ? gs.timeX : gs.timeO) - (serverNow() - new Date(gs.lastMoveAt).getTime());
+        return left > 0 ? null : applyChessTimeout(gs, timedOutRole);
       });
-      await settleBet(winner);
-    } catch { }
-  }, [activeRoomId, roomData, settleBet]);
+      if (done) await finishGame(`⏱ Süre doldu! ${winText(done.winner)}`);
+    } catch { /* diğer cihaz tekrar dener */ }
+  }, [activeRoomId, user?.uid, finishGame, winText]);
 
   /* ── Tekrar oyna isteği gönder ─────────────────────── */
   const handleRequestRestart = useCallback(() => {
-    setBetModal(true);
-  }, []);
+    setBetModal(roomData?.gameState?.round || 1);
+  }, [roomData?.gameState?.round]);
 
   const handleBetConfirm = useCallback(async (betAmount, newTimeLimitMs) => {
     setBetModal(false);
     if (!activeRoomId || !roomData || !myRole) return;
     if (betAmount > 0 && myCoins < betAmount) { showToast('Yetersiz altın', false); return; }
 
-    const timeLimitMs = newTimeLimitMs ?? roomData.gameState?.timeLimitMs ?? DEFAULT_TIME_MS;
-    const newState = {
-      ...roomData.gameState,
-      restartRequest: {
-        from: myRole,
-        bet: betAmount,
-        timeLimitMs: roomData.gameType === 'chess' ? timeLimitMs : undefined,
-      },
-    };
+    const request = { from: myRole, bet: betAmount };
+    // Firestore undefined kabul etmez: süre alanı yalnızca satrançta eklenir
+    if (roomData.gameType === 'chess') {
+      request.timeLimitMs = newTimeLimitMs ?? roomData.gameState?.timeLimitMs ?? DEFAULT_TIME_MS;
+    }
     try {
-      await updateDoc(doc(db, 'game_rooms', activeRoomId), { gameState: newState, lastActivity: serverTimestamp() });
-    } catch { }
+      // Rakip bu arada istek gönderdiyse üzerine yazılmaz
+      await changeGameState(activeRoomId, gs => (
+        !gs.winner || gs.restartRequest ? null : { ...gs, restartRequest: request }
+      ));
+    } catch { showToast('İstek gönderilemedi', false); }
   }, [activeRoomId, roomData, myRole, myCoins, showToast]);
 
   /* ── Restart kabul ─────────────────────────────────── */
   const handleAcceptRestart = useCallback(async () => {
-    if (!activeRoomId || !roomData || !myRole) return;
-    const req = roomData.gameState?.restartRequest;
-    if (!req) return;
-    const betAmount = req.bet || 0;
+    if (!activeRoomId || !myRole) return;
+    const roomRef = doc(db, 'game_rooms', activeRoomId);
+    const seen = roomData?.gameState?.restartRequest;
+    if (!seen) return;
+    try {
+      // Önceki raundun bahsi dağıtılmadıysa üzerine yazılmadan dağıt
+      await settleGameBet(activeRoomId);
+      // Kontrol, bahis kesintisi ve yeni raunt tek işlemde (çift tıklama iki kez kesmesin)
+      const started = await runTransaction(db, async tx => {
+        const snap = await tx.get(roomRef);
+        const room = snap.data();
+        const req = room?.gameState?.restartRequest;
+        if (!room?.isActive || !room.participantId || !req || req.from === myRole) return null;
+        if (!room.gameState.winner) return null;
+        // Ekranda görülen teklif bu arada değiştiyse onay sayılmaz
+        if (req.bet !== seen.bet || req.timeLimitMs !== seen.timeLimitMs) return null;
 
-    if (betAmount > 0 && myCoins < betAmount) { showToast('Yetersiz altın', false); return; }
+        const bet = req.bet || 0;
+        const type = room.gameType || 'tictactoe';
+        const next = type === 'chess' ? restartChess(room.gameState, req.timeLimitMs)
+          : type === 'memory' ? restartMemory(room.gameState)
+          : restartTicTacToe(room.gameState);
 
-    // Transaction ile her iki taraftan bahis kes
-    if (betAmount > 0) {
-      const ownerUid = roomData.ownerId;
-      const partUid = roomData.participantId;
-      try {
-        await runTransaction(db, async tx => {
-          const oSnap = await tx.get(doc(db, 'users', ownerUid));
-          const pSnap = await tx.get(doc(db, 'users', partUid));
-          const oCoins = oSnap.data()?.coins ?? 0;
-          const pCoins = pSnap.data()?.coins ?? 0;
-          if (oCoins < betAmount || pCoins < betAmount) throw new Error('INSUFFICIENT');
-          tx.update(doc(db, 'users', ownerUid), { coins: oCoins - betAmount });
-          tx.update(doc(db, 'users', partUid), { coins: pCoins - betAmount });
-        });
-      } catch (e) {
-        showToast(e.message === 'INSUFFICIENT' ? 'Bir tarafın bakiyesi yetersiz' : 'Hata', false);
-        return;
+        if (bet > 0) {
+          const ownerRef = doc(db, 'users', room.ownerId);
+          const partRef = doc(db, 'users', room.participantId);
+          const oCoins = (await tx.get(ownerRef)).data()?.coins ?? 0;
+          const pCoins = (await tx.get(partRef)).data()?.coins ?? 0;
+          if (oCoins < bet || pCoins < bet) throw new Error('INSUFFICIENT');
+          tx.update(ownerRef, { coins: oCoins - bet });
+          tx.update(partRef, { coins: pCoins - bet });
+        }
+        tx.update(roomRef, { gameState: next, currentBet: bet, lastActivity: serverTimestamp() });
+        return { round: next.round, bet };
+      });
+      if (started) {
+        await systemMessage(activeRoomId, started.bet > 0
+          ? `Raunt ${started.round} başladı! 🪙 ${started.bet} bahis ⚡`
+          : `Raunt ${started.round} başladı! ⚡`);
       }
+    } catch (e) {
+      showToast(e.message === 'INSUFFICIENT' ? 'Bir tarafın bakiyesi yetersiz' : 'Hata', false);
     }
-
-    const gameType2 = roomData.gameType || 'tictactoe';
-    let newState;
-    if (gameType2 === 'chess') {
-      const newTimeLimitMs = req.timeLimitMs ?? roomData.gameState?.timeLimitMs ?? DEFAULT_TIME_MS;
-      newState = restartChess(roomData.gameState, newTimeLimitMs);
-    } else if (gameType2 === 'memory') {
-      newState = restartMemory(roomData.gameState);
-    } else {
-      newState = restartTicTacToe(roomData.gameState);
-    }
-    await updateDoc(doc(db, 'game_rooms', activeRoomId), {
-      gameState: newState,
-      currentBet: betAmount,
-      lastActivity: serverTimestamp(),
-    });
-    await addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), {
-      uid: 'system', displayName: 'Sistem',
-      text: betAmount > 0
-        ? `Raunt ${newState.round} başladı! 🪙 ${betAmount} bahis ⚡`
-        : `Raunt ${newState.round} başladı! ⚡`,
-      createdAt: serverTimestamp(),
-    });
-  }, [activeRoomId, roomData, myRole, myCoins, showToast]);
+  }, [activeRoomId, roomData, myRole, showToast]);
 
   /* ── Restart red / iptal ───────────────────────────── */
   const handleDeclineRestart = useCallback(async () => {
-    if (!activeRoomId || !roomData) return;
-    const newState = { ...roomData.gameState, restartRequest: null };
+    if (!activeRoomId) return;
     try {
-      await updateDoc(doc(db, 'game_rooms', activeRoomId), { gameState: newState });
+      await changeGameState(activeRoomId, gs => gs.restartRequest ? { ...gs, restartRequest: null } : null);
     } catch { }
-  }, [activeRoomId, roomData]);
+  }, [activeRoomId]);
 
   /* ── Beraberlik teklif et ──────────────────────────── */
   const handleOfferDraw = useCallback(async () => {
-    if (!activeRoomId || !roomData || !myRole) return;
-    if (roomData.gameState?.winner || roomData.gameState?.drawOffer) return;
-    const newState = { ...roomData.gameState, drawOffer: { from: myRole } };
+    if (!activeRoomId || !myRole) return;
     try {
-      await updateDoc(doc(db, 'game_rooms', activeRoomId), { gameState: newState, lastActivity: serverTimestamp() });
+      await changeGameState(activeRoomId, gs => (
+        gs.winner || gs.drawOffer ? null : { ...gs, drawOffer: { from: myRole } }
+      ));
     } catch { }
-  }, [activeRoomId, roomData, myRole]);
+  }, [activeRoomId, myRole]);
 
   /* ── Beraberlik teklifine cevap ────────────────────── */
   const handleRespondDraw = useCallback(async (accept) => {
-    if (!activeRoomId || !roomData || !myRole) return;
-    if (!roomData.gameState?.drawOffer) return;
-    if (accept) {
-      // Beraberlik kabul: oyunu berabere bitir
-      const newState = {
-        ...roomData.gameState,
-        winner: 'draw',
-        winReason: 'agreement',
-        drawOffer: null,
-      };
-      try {
-        await updateDoc(doc(db, 'game_rooms', activeRoomId), { gameState: newState, lastActivity: serverTimestamp() });
-        await addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), {
-          uid: 'system', displayName: 'Sistem',
-          text: 'Beraberlik anlaşması ile oyun sona erdi. 🤝',
-          createdAt: serverTimestamp(),
-        });
-        await settleBet('draw');
-      } catch { }
-    } else {
-      // Teklif reddedildi
-      const newState = { ...roomData.gameState, drawOffer: null };
-      try {
-        await updateDoc(doc(db, 'game_rooms', activeRoomId), { gameState: newState, lastActivity: serverTimestamp() });
-      } catch { }
-    }
-  }, [activeRoomId, roomData, myRole, settleBet]);
+    if (!activeRoomId || !myRole) return;
+    try {
+      const done = await changeGameState(activeRoomId, gs => {
+        if (gs.winner || !gs.drawOffer || gs.drawOffer.from === myRole) return null;
+        return accept
+          ? { ...stopChessClock(gs), winner: 'draw', winReason: 'agreement', drawOffer: null }
+          : { ...gs, drawOffer: null };
+      });
+      if (done && accept) await finishGame('Beraberlik anlaşması ile oyun sona erdi. 🤝');
+    } catch { }
+  }, [activeRoomId, myRole, finishGame]);
 
   /* ── Ayrıl ─────────────────────────────────────────── */
   const leaveRoom = useCallback(async () => {
@@ -1109,24 +1001,18 @@ export default function GameRoom() {
         setActiveRoomId(null); setView(VIEWS.HOME); return;
       }
       const d = snap.data();
-      const gameWinner = d.gameState?.winner;
 
       if (d.ownerId === user.uid) {
         // Kurucu çıkınca oda kapanır
-        // Eğer oyun bitmemişse katılımcıyı kazandır (bahis varsa dağıt)
-        if (d.participantId && !gameWinner && d.currentBet > 0) {
-          await settleBet(null, 'X'); // X (owner) çıktı, O (katılımcı) kazandı
-        }
-        await updateDoc(doc(db, 'game_rooms', activeRoomId), { isActive: false });
+        // Oyun bitmemişse katılımcı kazanır (bahis varsa dağıtılır)
+        await settleGameBet(activeRoomId, 'X', { close: true });
         if (d.participantId) {
           await updateDoc(doc(db, 'users', d.participantId), { activeGameRoomId: null }).catch(() => { });
           await addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı kapattı.`, createdAt: serverTimestamp() }).catch(() => {});
         }
       } else if (d.participantId === user.uid) {
         // Katılımcı çıkıyor: oda otomatik kapanır
-        if (!gameWinner && d.currentBet > 0) {
-          await settleBet(null, 'O'); // O (katılımcı) çıktı, X (owner) kazandı
-        }
+        await settleGameBet(activeRoomId, 'O', { close: true }); // oyun bitmemişse X kazanır
         await updateDoc(doc(db, 'game_rooms', activeRoomId), { isActive: false, participantId: null, participantName: null, playerO: null, lastActivity: serverTimestamp() });
         await addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı terk etti. Oda kapatıldı.`, createdAt: serverTimestamp() }).catch(() => {});
         // Owner'ın activeGameRoomId'sini de temizle
@@ -1136,13 +1022,13 @@ export default function GameRoom() {
       }
       await setDoc(doc(db, 'game_rooms', activeRoomId, 'presence', user.uid), { online: false, lastSeen: serverTimestamp() }, { merge: true });
       await updateDoc(doc(db, 'users', user.uid), { activeGameRoomId: null }).catch(() => { });
-    } catch { }
+    } catch { showToast('Odadan çıkılamadı, tekrar dene', false); return; }
     sessionStorage.removeItem('ww_game_room');
     sessionStorage.removeItem('ww_game_join');
     joiningRef.current = false;
     roomConfirmedRef.current = false;
     setActiveRoomId(null); setRoomData(null); setView(VIEWS.HOME);
-  }, [activeRoomId, user?.uid, myName, setView, VIEWS, settleBet]);
+  }, [activeRoomId, user?.uid, myName, setView, VIEWS, showToast]);
 
   /* ── Loading ───────────────────────────────────────── */
   if (activeRoomId && !roomData) {
@@ -1163,16 +1049,17 @@ export default function GameRoom() {
   const GameComponent = gameInfo?.component || TicTacToe;
   const currentBet = roomData?.currentBet || 0;
 
+  const shownTab = wide && tab === 'chat' ? 'game' : tab;
   const tabs = [
     { id: 'game', label: `${gameInfo?.emoji || '🎮'} Oyun` },
-    { id: 'chat', label: unreadChat > 0 ? `💬 (${unreadChat})` : '💬 Sohbet' },
+    ...(wide ? [] : [{ id: 'chat', label: unreadChat > 0 ? `💬 (${unreadChat})` : '💬 Sohbet' }]),
     ...(isOwner ? [{ id: 'roomadmin', label: '⚙️' }] : []),
   ];
 
   return (
     <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: '#07070f', overflow: 'hidden', overscrollBehavior: 'none' }}>
       {toast && <Toast {...toast} />}
-      {betModal && (
+      {betModal === (roomData?.gameState?.round || 1) && roomData?.gameState?.winner && !roomData.gameState.restartRequest && (
         <BetModal
           myCoins={myCoins}
           onConfirm={handleBetConfirm}
@@ -1210,15 +1097,16 @@ export default function GameRoom() {
       <div style={{ display: 'flex', borderBottom: '1px solid rgba(255,255,255,0.06)', background: '#111118', flexShrink: 0 }}>
         {tabs.map(t => (
           <button key={t.id} onClick={() => { setTabAndRef(t.id); if (t.id === 'chat') setUnreadChat(0); }}
-            style={{ flex: 1, padding: '10px 4px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em', border: 'none', background: 'none', cursor: 'pointer', whiteSpace: 'nowrap', color: tab === t.id ? '#a78bfa' : '#334155', borderBottom: tab === t.id ? '2px solid #7c3aed' : '2px solid transparent' }}>
+            style={{ flex: 1, padding: '10px 4px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em', border: 'none', background: 'none', cursor: 'pointer', whiteSpace: 'nowrap', color: shownTab === t.id ? '#a78bfa' : '#334155', borderBottom: shownTab === t.id ? '2px solid #7c3aed' : '2px solid transparent' }}>
             {t.label}
           </button>
         ))}
       </div>
 
       {/* ── Tab içeriği ── */}
-      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        {tab === 'game' && (
+      <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
+        {shownTab === 'game' && (
           <div style={{ flex: 1, overflowY: 'auto', overscrollBehavior: 'contain' }}>
             <GameComponent
               gameState={roomData?.gameState}
@@ -1239,12 +1127,18 @@ export default function GameRoom() {
             />
           </div>
         )}
-        {tab === 'chat' && (
+        {shownTab === 'chat' && (
           <ChatTab roomId={activeRoomId} myUid={user?.uid} myName={myName} />
         )}
-        {tab === 'roomadmin' && isOwner && (
+        {shownTab === 'roomadmin' && isOwner && (
           <RoomAdminTab roomId={activeRoomId} roomData={roomData} myUid={user?.uid} myName={myName} onClose={leaveRoom} />
         )}
+      </div>
+      {wide && (
+        <aside className="game-side">
+          <ChatTab roomId={activeRoomId} myUid={user?.uid} myName={myName} />
+        </aside>
+      )}
       </div>
     </div>
   );

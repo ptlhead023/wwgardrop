@@ -22,12 +22,18 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Chess } from 'chess.js';   // npm i chess.js
+import { serverNow } from './serverTime';
 
 /* ═══════════════════════════════════════════════════════════
    CHESS.JS KÖPRÜ — GameRoom.jsx'in beklediği tüm export'lar
 ═══════════════════════════════════════════════════════════ */
 
 const INITIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+// Tekrar kontrolü için konum anahtarı (hamle sayaçları hariç FEN)
+const positionKey = (fen) => fen.split(' ').slice(0, 4).join(' ');
+// Rakip uygulamadan çıkmışsa süresi dolduktan bu kadar sonra galibiyet yazılır
+const CLAIM_GRACE_MS = 5000;
 
 export function createInitialChessState(timeLimitMs = 10 * 60 * 1000) {
   return {
@@ -49,6 +55,8 @@ export function createInitialChessState(timeLimitMs = 10 * 60 * 1000) {
     // true  → 2. hamle (siyahın ilk hamlesi) yapıldıktan sonra süre gerçek anlamda çalışır
     gameStarted: false,
     moveCount: 0,
+    lastMove: null,
+    positions: [positionKey(INITIAL_FEN)],
   };
 }
 
@@ -74,32 +82,48 @@ export function applyChessMove(state, moveObj) {
   const currentMoveCount = state.moveCount ?? 0;
   let timeX = state.timeX, timeO = state.timeO;
   if (state.gameStarted && state.lastMoveAt) {
-    const elapsed = Date.now() - new Date(state.lastMoveAt).getTime();
+    const elapsed = serverNow() - new Date(state.lastMoveAt).getTime();
     if (state.turn === 'X') timeX = Math.max(0, timeX - elapsed);
     else                    timeO = Math.max(0, timeO - elapsed);
+    // Süresi bitmiş oyuncunun hamlesi sayılmaz
+    if ((state.turn === 'X' ? timeX : timeO) <= 0) {
+      return { ...applyChessTimeout(state, state.turn), timeX, timeO };
+    }
   }
   // gameStarted: siyah ilk hamlesini yaptığı anda (moveCount 1→2) true olur
   const newMoveCount = currentMoveCount + 1;
   const newGameStarted = newMoveCount >= 2;
+
+  // Motor her hamlede FEN'den kurulduğu için geçmişi bilmez: konumları biz tutuyoruz.
+  // Piyon hamlesi / taş alımı (halfmove = 0) sonrası eski konumlar tekrarlanamaz.
+  const fenAfter = engine.fen();
+  const key = positionKey(fenAfter);
+  const history = fenAfter.split(' ')[4] === '0' ? [] : (state.positions || [positionKey(state.fen)]);
+  const positions = [...history, key];
+  const repeated = positions.filter(k => k === key).length >= 3;
 
   // Oyun sonu tespiti
   let winner = null, winReason = null;
   if      (engine.isCheckmate())           { winner = state.turn; winReason = 'checkmate'; }
   else if (engine.isStalemate())           { winner = 'draw';     winReason = 'stalemate'; }
   else if (engine.isInsufficientMaterial()){ winner = 'draw';     winReason = 'insufficient'; }
-  else if (engine.isThreefoldRepetition()) { winner = 'draw';     winReason = 'repetition'; }
+  else if (repeated)                     { winner = 'draw';     winReason = 'repetition'; }
   else if (engine.isDraw())               { winner = 'draw';     winReason = 'fifty_move'; }
 
   return {
     ...state,
-    fen: engine.fen(),
+    fen: fenAfter,
+    positions,
+    lastMove: { from: result.from, to: result.to },
+    // Teklifi yalnızca rakibin hamlesi reddetmiş sayılır
+    drawOffer: state.drawOffer?.from === state.turn ? state.drawOffer : null,
     turn: state.turn === 'X' ? 'O' : 'X',
     winner,
     winReason,
     scoreX: winner === 'X' ? state.scoreX + 1 : state.scoreX,
     scoreO: winner === 'O' ? state.scoreO + 1 : state.scoreO,
     timeX, timeO,
-    lastMoveAt: new Date().toISOString(),
+    lastMoveAt: new Date(serverNow()).toISOString(),
     moveCount: newMoveCount,
     gameStarted: newGameStarted,
   };
@@ -107,12 +131,25 @@ export function applyChessMove(state, moveObj) {
 
 export function applyChessTimeout(state, timedOutRole) {
   if (!state || state.winner) return state;
-  const winner = timedOutRole === 'X' ? 'O' : 'X';
+  const opponent = timedOutRole === 'X' ? 'O' : 'X';
+  // Rakibin yalnız şahı kaldıysa mat edemez: süre bitse de berabere
+  const pieces = state.fen?.split(' ')[0] ?? '';
+  const canMate = (opponent === 'X' ? /[PNBRQ]/ : /[pnbrq]/).test(pieces);
+  const winner = canMate ? opponent : 'draw';
   return {
-    ...state, winner, winReason: 'timeout',
+    ...state, winner, winReason: canMate ? 'timeout' : 'timeout_insufficient',
+    [timedOutRole === 'X' ? 'timeX' : 'timeO']: 0,
     scoreX: winner === 'X' ? state.scoreX + 1 : state.scoreX,
     scoreO: winner === 'O' ? state.scoreO + 1 : state.scoreO,
   };
+}
+
+/** Teslim / anlaşmada sıradaki oyuncunun harcadığı süreyi saate işler */
+export function stopChessClock(state) {
+  if (!state.gameStarted || !state.lastMoveAt) return state;
+  const key = state.turn === 'X' ? 'timeX' : 'timeO';
+  const elapsed = serverNow() - new Date(state.lastMoveAt).getTime();
+  return { ...state, [key]: Math.max(0, state[key] - Math.max(0, elapsed)) };
 }
 
 export function restartChess(state, newTimeLimitMs) {
@@ -233,7 +270,6 @@ const PIECE_URLS = {
 function AnimatedPiece({ piece, x, y, size, fromX, fromY, shouldAnimate }) {
   const elRef = useRef(null);
   const url = PIECE_URLS[piece.color + piece.type];
-  if (!url) return null;
 
   useEffect(() => {
     if (!shouldAnimate || !elRef.current) return;
@@ -247,6 +283,8 @@ function AnimatedPiece({ piece, x, y, size, fromX, fromY, shouldAnimate }) {
       el.style.transform  = 'translate(0,0)';
     }));
   }, [x, y]); // eslint-disable-line
+
+  if (!url) return null;
 
   const pad = size * 0.03;
   const imgSize = size * 0.94;
@@ -353,7 +391,7 @@ function ChessBoard({ fen, prevFen, orientation, selectedSq, legalTargets, lastM
   }, [prevBoard, lastMove, flip, SQ]);
 
   return (
-    <div style={{ position:'relative', width:'100%', maxWidth:SZ, margin:'0 auto' }}>
+    <div className="chess-w" style={{ position:'relative', width:'100%', maxWidth:SZ, margin:'0 auto' }}>
       <svg
         width={SZ} height={SZ} viewBox={`0 0 ${SZ} ${SZ}`}
         style={{
@@ -450,25 +488,7 @@ function fmtTime(ms) {
   return `${m}:${(s % 60).toString().padStart(2,'0')}`;
 }
 
-function Clock({ timeMs, timeLimitMs, isRunning, onTimeout, label, accentColor }) {
-  // Parent (ChessGame) zaten her 200ms'de liveTimeX/liveTimeO'yu güncelliyor.
-  // Clock sadece gösterim ve timeout tetikleme yapar.
-  const firedRef = useRef(false);
-  const onTimeoutRef = useRef(onTimeout);
-  useEffect(() => { onTimeoutRef.current = onTimeout; }, [onTimeout]);
-
-  // Sıra değişince (isRunning değişince) fired'ı sıfırla
-  useEffect(() => { firedRef.current = false; }, [isRunning]);
-
-  // Timeout: isRunning iken timeMs 0'a düşerse
-  useEffect(() => {
-    if (!isRunning || firedRef.current) return;
-    if ((timeMs ?? 0) <= 0) {
-      firedRef.current = true;
-      onTimeoutRef.current?.();
-    }
-  }, [timeMs, isRunning]);
-
+function Clock({ timeMs, timeLimitMs, isRunning, label, accentColor }) {
   const display = timeMs ?? 0;
   const urgent = display < 30000;
   // Progress bar: kalan süre / başlangıç süresi
@@ -513,17 +533,15 @@ export default function ChessGame({
 }) {
   const [selectedSq,       setSelectedSq]       = useState(null);
   const [legalTargets,     setLegalTargets]      = useState([]);
-  const [lastMove,         setLastMove]          = useState(null);
   const [pendingPromotion, setPendingPromotion]  = useState(null);
   const [prevFen,          setPrevFen]           = useState(null);
-  const timeoutFiredRef = useRef(false);
   const prevFenRef      = useRef(null);
 
   const {
     fen, turn, winner, winReason,
     scoreX=0, scoreO=0, round=1,
     restartRequest, drawOffer, timeLimitMs, timeX, timeO, lastMoveAt,
-    gameStarted = false, moveCount = 0,
+    gameStarted = false, moveCount = 0, lastMove = null,
   } = gameState || {};
 
   const isMyTurn        = !!(myRole && turn === myRole && !winner);
@@ -546,64 +564,54 @@ export default function ChessGame({
     }
   }, [fen]);
 
-  // Canlı süre — her 200ms'de bir güncellenir (sıfırlanma sorunu yok)
-  const [liveTimeX, setLiveTimeX] = useState(timeX ?? 0);
-  const [liveTimeO, setLiveTimeO] = useState(timeO ?? 0);
-
+  // Canlı süre: state'ten hesaplanır, saat çalışırken 200ms'de bir yenilenir
+  const clockRunning = !winner && !waitingForPlayer && gameStarted;
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    // Firestore'dan gelen temel süreleri hemen yansıt
-    setLiveTimeX(timeX ?? 0);
-    setLiveTimeO(timeO ?? 0);
-  }, [timeX, timeO]);
-
-  useEffect(() => {
-    if (winner || waitingForPlayer || !gameStarted) return; // gameStarted false → süre çalışmaz
-
-    const tick = () => {
-      const now = Date.now();
-      const base = lastMoveAt ? new Date(lastMoveAt).getTime() : now;
-      const elapsed = Math.max(0, now - base);
-
-      if (turn === 'X') {
-        setLiveTimeX(Math.max(0, (timeX ?? 0) - elapsed));
-      } else {
-        setLiveTimeO(Math.max(0, (timeO ?? 0) - elapsed));
-      }
-    };
-
-    tick(); // hemen bir kez çalıştır
-    const id = setInterval(tick, 200);
+    if (!clockRunning) return;
+    const id = setInterval(() => setNow(serverNow()), 200);
     return () => clearInterval(id);
-  }, [turn, winner, waitingForPlayer, lastMoveAt, timeX, timeO, gameStarted]);
+  }, [clockRunning]);
 
-  // Lichess'te gameStarted false iken süreler başlangıç değerini gösterir
-  const timeXLive = liveTimeX;
-  const timeOLive = liveTimeO;
+  const elapsed = clockRunning && lastMoveAt ? Math.max(0, now - new Date(lastMoveAt).getTime()) : 0;
+  const timeXLive = Math.max(0, (timeX ?? 0) - (turn === 'X' ? elapsed : 0));
+  const timeOLive = Math.max(0, (timeO ?? 0) - (turn === 'O' ? elapsed : 0));
+  const turnTime  = turn === 'X' ? timeXLive : timeOLive;
 
-  // Timeout: kendi rolümüzün süresi bittiğinde onTimeout'u çağır
+  const onTimeoutRef = useRef(onTimeout);
+  useEffect(() => { onTimeoutRef.current = onTimeout; });
+
+  // Kendi süren bittiyse hemen bildir
+  const myFlagFell = clockRunning && myRole === turn && turnTime <= 0;
   useEffect(() => {
-    if (!myRole || winner || !gameStarted) return;
-    const myTime = myRole === 'X' ? liveTimeX : liveTimeO;
-    if (myTime > 0) return;
-    if (timeoutFiredRef.current) return;
-    timeoutFiredRef.current = true;
-    onTimeout?.(myRole);
-  }, [myRole, liveTimeX, liveTimeO, winner, gameStarted, onTimeout]);
+    if (!myFlagFell) return;
+    onTimeoutRef.current?.(myRole);
+    // Yazma başarısız olursa tekrar dene (aynı sonuç iki kez yazılmaz)
+    const id = setInterval(() => onTimeoutRef.current?.(myRole), 3000);
+    return () => clearInterval(id);
+  }, [myFlagFell, myRole]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleTimeout = useCallback(() => {
-    // Clock bileşeninden gelen callback — artık useEffect ile yönetiliyor
-    // Yine de çifte güvence olarak bırakıyoruz
-    if (timeoutFiredRef.current || !myRole || winner) return;
-    timeoutFiredRef.current = true;
-    onTimeout?.(myRole);
-  }, [myRole, winner, onTimeout]);
+  // Rakip çevrimdışıysa saati kimse durdurmaz: bekleyen taraf da bildirir.
+  useEffect(() => {
+    if (!clockRunning || !myRole || myRole === turn) return;
+    const remaining = (turn === 'X' ? timeX : timeO) ?? 0;
+    const spent = lastMoveAt ? Math.max(0, serverNow() - new Date(lastMoveAt).getTime()) : 0;
+    let retry;
+    const id = setTimeout(() => {
+      onTimeoutRef.current?.(turn);
+      retry = setInterval(() => onTimeoutRef.current?.(turn), CLAIM_GRACE_MS);
+    }, Math.max(0, remaining - spent) + CLAIM_GRACE_MS);
+    return () => { clearTimeout(id); clearInterval(retry); };
+  }, [clockRunning, myRole, turn, timeX, timeO, lastMoveAt]);
 
-  useEffect(() => { timeoutFiredRef.current = false; }, [turn, gameStarted]);
+  // Hamle geldiğinde ya da oyun bittiğinde seçim ve terfi penceresi kapanır
+  useEffect(() => {
+    setSelectedSq(null); setLegalTargets([]); setPendingPromotion(null);
+  }, [fen, winner]);
 
   const handlePromotionSelect = useCallback((piece) => {
     if (!pendingPromotion) return;
     const mv = { from: pendingPromotion.from, to: pendingPromotion.to, promotion: piece };
-    setLastMove({ from: pendingPromotion.from, to: pendingPromotion.to });
     setPendingPromotion(null); setSelectedSq(null); setLegalTargets([]);
     onMove(mv);
   }, [pendingPromotion, onMove]);
@@ -619,7 +627,7 @@ export default function ChessGame({
         return;
       }
       const mv = { from: selectedSq, to: square };
-      setLastMove(mv); setSelectedSq(null); setLegalTargets([]);
+      setSelectedSq(null); setLegalTargets([]);
       onMove(mv);
       return;
     }
@@ -638,7 +646,7 @@ export default function ChessGame({
       if (moveCount === 1) return '⏳ Siyah ilk hamlesini yapsın, sonra süreler başlar';
     }
     if (isDraw) {
-      const r = { stalemate:'Pat', fifty_move:'50 hamle', insufficient:'Yetersiz materyal', repetition:'Tekrar', agreement:'Anlaşma' };
+      const r = { stalemate:'Pat', fifty_move:'50 hamle', insufficient:'Yetersiz materyal', repetition:'Tekrar', agreement:'Anlaşma', timeout_insufficient:'Süre doldu, mat için taş yok' };
       return `Berabere! (${r[winReason]||'Berabere'}) 🤝`;
     }
     if (hasWinner) {
@@ -650,6 +658,8 @@ export default function ChessGame({
     return isMyTurn ? '♟️ Senin sıran!'
       : `${turn==='X'?(playerX?.name||'Beyaz'):(playerO?.name||'Siyah')} oynuyor…`;
   }, [fen, turn, winner, winReason, playerX, playerO, isMyTurn, isDraw, hasWinner, gameStarted, moveCount]);
+
+  const captured = useMemo(() => getCapturedPieces(fen || INITIAL_FEN), [fen]);
 
   if (!gameState) return (
     <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center' }}>
@@ -666,9 +676,7 @@ export default function ChessGame({
   const topRun  = !winner && !waitingForPlayer && gameStarted && turn===topRole;
   const botRun  = !winner && !waitingForPlayer && gameStarted && turn===botRole;
 
-  const captured = useMemo(() => getCapturedPieces(fen || INITIAL_FEN), [fen]);
-
-  const PlayerRow = ({ player, timeMs, isRunning, role, onTo }) => {
+  const renderPlayerRow = ({ player, timeMs, isRunning, role }) => {
     // Bu oyuncunun rengi: X=beyaz(w), O=siyah(b)
     const pieceColor = role === 'X' ? 'w' : 'b';
     // Rakip tarafından alınan bu oyuncunun taşları
@@ -679,7 +687,7 @@ export default function ChessGame({
     const oppScore = pieceColor === 'w' ? captured.scoreW : captured.scoreB;
     const diff     = myScore - oppScore;
     return (
-      <div style={{ display:'flex', flexDirection:'column', width:'100%', maxWidth:320, gap:3 }}>
+      <div className="chess-w" style={{ display:'flex', flexDirection:'column', width:'100%', maxWidth:320, gap:3 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8 }}>
           <div style={{ display:'flex', alignItems:'center', gap:8, flex:1, minWidth:0 }}>
             <div style={{
@@ -704,7 +712,6 @@ export default function ChessGame({
             {isRunning && <span style={{ fontSize:11, color:'#4ade80', fontWeight:800, flexShrink:0 }}>●</span>}
           </div>
           <Clock timeMs={timeMs} timeLimitMs={timeLimitMs} isRunning={isRunning}
-            onTimeout={myRole===role ? onTo : undefined}
             label={role==='X'?'Beyaz':'Siyah'}
             accentColor={role==='X'?'#e2e8f0':'#94a3b8'}
           />
@@ -738,9 +745,9 @@ export default function ChessGame({
         <span style={{ fontSize:18, fontWeight:900, color:scoreO>scoreX?'#e2e8f0':'#475569' }}>{scoreO}</span>
       </div>
 
-      <PlayerRow player={topP} timeMs={topTL} isRunning={topRun} role={topRole} onTo={handleTimeout} />
+      {renderPlayerRow({ player: topP, timeMs: topTL, isRunning: topRun, role: topRole })}
 
-      <div style={{
+      <div className="chess-w" style={{
         width:'100%', maxWidth:320,
         opacity: waitingForPlayer ? 0.5 : 1,
         pointerEvents: (isMyTurn && !waitingForPlayer) ? 'auto' : 'none',
@@ -760,7 +767,7 @@ export default function ChessGame({
         />
       </div>
 
-      <PlayerRow player={botP} timeMs={botTL} isRunning={botRun} role={botRole} onTo={handleTimeout} />
+      {renderPlayerRow({ player: botP, timeMs: botTL, isRunning: botRun, role: botRole })}
 
       <div style={{
         fontSize:13, fontWeight:700, textAlign:'center', minHeight:18,

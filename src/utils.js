@@ -1,9 +1,7 @@
+import { wwFetch } from './wwApi';
+
 const CDN2_BASE = 'https://cdn2.wolvesville.com';
 const CDN_BASE  = 'https://cdn.wolvesville.com';
-const API_BASE  = 'https://api.wolvesville.com';
-const API_KEY   = 'SkwmB22hkrioXrfrr18FyDKS2fURYBKXhY0ZoacrPmKOyMaZdnm2a0WVmq2AKzO2';
-const HEADERS   = { Authorization: `Bot ${API_KEY}`, Accept: 'application/json' };
-
 // ── URL helpers ───────────────────────────────────────────────
 
 export const slugFromImageUrl = (imageUrl) => {
@@ -87,7 +85,7 @@ export const groupItemsByType = (apiItems) => {
  */
 export async function resolveAvatarCode(code, bodyPaintSlugMap = {}) {
   const trimmed = code.trim().toUpperCase();
-  const r = await fetch(`${API_BASE}/avatars/${trimmed}`, { headers: HEADERS });
+  const r = await wwFetch(`/avatars/${encodeURIComponent(trimmed)}`);
 
   if (r.status === 404) throw new Error(`"${trimmed}" kodu bulunamadı`);
   if (r.status === 429) throw new Error('API rate limit — biraz bekleyin');
@@ -181,9 +179,9 @@ export async function generateShareCode(equipped, bpSlugToIdMap = {}) {
   }
 
   // Flat payload — items wrapper YOK (test ile doğrulandı)
-  const r = await fetch(`${API_BASE}/avatars/sharedAvatar`, {
+  const r = await wwFetch('/avatars/sharedAvatar', {
     method: 'POST',
-    headers: { ...HEADERS, 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
 

@@ -53,6 +53,23 @@ export function createInitialMemoryState() {
   };
 }
 
+// Raunt puanı yalnızca bu raundun kartlarından hesaplanır (yıldız 1, çift 1)
+function roundPoints(cards, owner, role) {
+  const mine = cards.filter((_, i) => owner[i] === role);
+  const stars = mine.filter(c => c === STAR_SYMBOL).length;
+  return stars + (mine.length - stars) / 2;
+}
+
+function finishRound(state, next) {
+  if (!next.matched.every(Boolean)) return next;
+  const winner = next.scoreX > next.scoreO ? 'X' : next.scoreO > next.scoreX ? 'O' : 'draw';
+  return {
+    ...next, winner,
+    winsX: (state.winsX || 0) + (winner === 'X' ? 1 : 0),
+    winsO: (state.winsO || 0) + (winner === 'O' ? 1 : 0),
+  };
+}
+
 /* ── Hamle uygula ─────────────────────────────────────── */
 export function applyMemoryMove(state, cardIndex, role) {
   if (!state || state.winner) return state;
@@ -71,28 +88,13 @@ export function applyMemoryMove(state, cardIndex, role) {
     newMatched[cardIndex] = true;
     newOwner[cardIndex]   = role;
 
-    const newScoreX = state.scoreX + (role === 'X' ? 1 : 0);
-    const newScoreO = state.scoreO + (role === 'O' ? 1 : 0);
-    const allDone   = newMatched.every(Boolean);
-
-    let winner = null;
-    if (allDone) {
-      if (newScoreX > newScoreO) winner = 'X';
-      else if (newScoreO > newScoreX) winner = 'O';
-      else winner = 'draw';
-    }
-
-    return {
-      ...state,
-      flipped:   newFlipped,
-      matched:   newMatched,
-      owner:     newOwner,
-      scoreX:    newScoreX,
-      scoreO:    newScoreO,
-      firstPick: null,
-      winner,
-      // turn değişmez — yıldız kartı açana tekrar hak
-    };
+    // firstPick korunur: yıldız ikinci kart olarak açıldıysa ilk seçim hâlâ geçerli.
+    // turn değişmez — yıldız kartı açana tekrar hak
+    return finishRound(state, {
+      ...state, flipped: newFlipped, matched: newMatched, owner: newOwner,
+      scoreX: roundPoints(state.cards, newOwner, 'X'),
+      scoreO: roundPoints(state.cards, newOwner, 'O'),
+    });
   }
 
   // İlk seçim
@@ -113,28 +115,12 @@ export function applyMemoryMove(state, cardIndex, role) {
     newOwner[first]    = role;
     newOwner[second]   = role;
 
-    const newScoreX = state.scoreX + (role === 'X' ? 1 : 0);
-    const newScoreO = state.scoreO + (role === 'O' ? 1 : 0);
-    const allDone   = newMatched.every(Boolean);
-
-    let winner = null;
-    if (allDone) {
-      if (newScoreX > newScoreO) winner = 'X';
-      else if (newScoreO > newScoreX) winner = 'O';
-      else winner = 'draw';
-    }
-
-    return {
-      ...state,
-      flipped:   newFlipped,
-      matched:   newMatched,
-      owner:     newOwner,
-      scoreX:    newScoreX,
-      scoreO:    newScoreO,
-      firstPick: null,
-      winner,
-      // turn değişmez — eşleşen tekrar oynar
-    };
+    // turn değişmez — eşleşen tekrar oynar
+    return finishRound(state, {
+      ...state, flipped: newFlipped, matched: newMatched, owner: newOwner, firstPick: null,
+      scoreX: roundPoints(state.cards, newOwner, 'X'),
+      scoreO: roundPoints(state.cards, newOwner, 'O'),
+    });
   }
 
   // Eşleşmedi → mismatch işaretle, sıra değişecek (GameRoom timeout sonrası çağırır)
@@ -163,8 +149,8 @@ export function restartMemory(state) {
   const fresh = createInitialMemoryState();
   return {
     ...fresh,
-    scoreX: state.scoreX,
-    scoreO: state.scoreO,
+    winsX:  state.winsX || 0,
+    winsO:  state.winsO || 0,
     round:  (state.round || 1) + 1,
     restartRequest: null,
   };
@@ -252,7 +238,7 @@ export default function Memory({
 }) {
   const {
     cards, flipped, matched, owner, turn, firstPick,
-    scoreX, scoreO, winner, round, restartRequest, mismatch,
+    scoreX, scoreO, winsX = 0, winsO = 0, winner, round, restartRequest, mismatch,
   } = gameState || {};
 
   const isMyTurn      = myRole && turn === myRole && !winner;
@@ -305,7 +291,7 @@ export default function Memory({
             <span style={{ fontSize:11, color:'#334155', fontWeight:700 }}>–</span>
             <span style={{ fontSize:20, fontWeight:900, color: scoreO > scoreX ? '#2dd4bf' : '#475569' }}>{scoreO}</span>
           </div>
-          <span style={{ fontSize:8, color:'#334155', fontWeight:700, letterSpacing:'0.05em' }}>RAUNT {round||1}</span>
+          <span style={{ fontSize:8, color:'#334155', fontWeight:700, letterSpacing:'0.05em' }}>RAUNT {round||1} · GALİBİYET {winsX}–{winsO}</span>
           <span style={{ fontSize:9, color:'#1e293b' }}>{remaining} kart kaldı</span>
         </div>
 
@@ -328,7 +314,7 @@ export default function Memory({
       )}
 
       {/* Grid 5×5 */}
-      <div style={{
+      <div className="mem-board" style={{
         display:'grid',
         gridTemplateColumns:'repeat(5,1fr)',
         gap:5,

@@ -165,7 +165,7 @@ export default function TicTacToe({
       </div>
 
       {/* Board */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:6, width:216 }}>
+      <div className="xox-board" style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:6, width:216 }}>
         {(board || Array(9).fill(null)).map((cell, i) => {
           const isWinCell = winLine?.includes(i);
           const canClick  = isMyTurn && !cell && !winner && !waitingForPlayer;

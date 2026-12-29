@@ -128,7 +128,8 @@ export function CreateRoomModal({ onClose, onCreated, coins, userDoc, user }) {
         participantId: null, participantName: null,
         isActive: true, isPrivate, isHidden,
         passwordHash: isPrivate ? hashPassword(password.trim()) : null,
-        type: 'design', createdAt: serverTimestamp(), lastActivity: serverTimestamp(),
+        type: 'design', createdAt: serverTimestamp(),
+        region: userDoc?.regions?.[0] ?? 1, lastActivity: serverTimestamp(),
       });
       await updateDoc(doc(db, 'users', user.uid), { coins: (coins ?? 0) - cost, activeRoomId: roomRef.id });
       onCreated(roomRef.id);
@@ -136,7 +137,7 @@ export function CreateRoomModal({ onClose, onCreated, coins, userDoc, user }) {
   };
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+    <div className="sheet" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
       <div onClick={e => e.stopPropagation()} style={{ width: '90%', maxWidth: '500px',margin:'auto', background: '#13131f', borderRadius: '20px 20px 0 0', border: '1px solid rgba(255,255,255,0.1)', padding: '28px 24px 44px', display: 'flex', flexDirection: 'column', gap: 14 ,maxHeight:'90vh',overflowY:'auto'}}>
         <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)', margin: '0 auto -4px' }} />
         <p style={{ fontSize: 18, fontWeight: 800, color: '#e2e8f0', textAlign: 'center' }}>🎨 Oda Kur</p>
@@ -249,7 +250,7 @@ function RadioComingSoon() {
 function NewWardrobeModal({ onClose, onConfirm }) {
   const [name, setName] = useState('');
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9200, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+    <div className="sheet" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9200, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
       <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 440, background: '#13131f', borderRadius: '20px 20px 0 0', border: '1px solid rgba(255,255,255,0.1)', padding: '20px 20px 40px', display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)', margin: '0 auto -4px' }} />
         <p style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0', textAlign: 'center' }}>Yeni Gardrop</p>
@@ -277,7 +278,7 @@ function AddToWardrobeModal({ onClose, wardrobes, wardrobeSlots, onAdd }) {
     onClose();
   };
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9300, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+    <div className="sheet" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9300, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
       <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 440, background: '#13131f', borderRadius: '20px 20px 0 0', border: '1px solid rgba(255,255,255,0.1)', padding: '20px 20px 40px', display: 'flex', flexDirection: 'column', gap: 14, maxHeight: '70vh' }}>
         <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)', margin: '0 auto -4px' }} />
         <p style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0', textAlign: 'center' }}>👗 Gardroba Ekle</p>
@@ -1307,7 +1308,7 @@ export default function Room() {
   ];
 
   return (
-    <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: '#07070f', overflow: 'hidden', overscrollBehavior: 'none' }}>
+    <div className="room-shell" style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: '#07070f', overflow: 'hidden', overscrollBehavior: 'none' }}>
       <style>{BUBBLE_ANIM}</style>
 
       {toast && <Toast {...toast} />}
@@ -1325,11 +1326,11 @@ export default function Room() {
       )}
 
       {/* ── Avatar alanı ── */}
-      <div style={{ flexShrink: 0, height: 196, background: roomBg.bgColor || '#0a0a14', position: 'relative', overflow: 'hidden' }}>
+      <div className="room-stage" style={{ flexShrink: 0, height: 196, background: roomBg.bgColor || '#0a0a14', position: 'relative', overflow: 'hidden' }}>
         {roomBg.bgImageUrl && (
           <img src={roomBg.bgImageUrl} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }} />
         )}
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+        <div className="stage-avatar" className="sheet" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
           <AvatarRender equippedItems={bigEq} slugMap={slugMap} size={168} />
         </div>
         <div style={{ position: 'absolute', top: 8, left: 12, display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -1372,7 +1373,7 @@ export default function Room() {
       </div>
 
       {/* ── Tab bar ── */}
-      <div style={{ display: 'flex', borderBottom: '1px solid rgba(255,255,255,0.06)', background: '#111118', flexShrink: 0, overflowX: 'auto' }}>
+      <div className="room-tabs" style={{ display: 'flex', borderBottom: '1px solid rgba(255,255,255,0.06)', background: '#111118', flexShrink: 0, overflowX: 'auto' }}>
         {tabs.map(t => (
           <button key={t.id} onClick={() => { setTabAndRef(t.id); if (t.id === 'chat') setUnreadChat(0); }}
             style={{ flex: 1, minWidth: 58, padding: '10px 3px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em', border: 'none', background: 'none', cursor: 'pointer', whiteSpace: 'nowrap', color: tab === t.id ? '#a78bfa' : '#334155', borderBottom: tab === t.id ? '2px solid #7c3aed' : '2px solid transparent' }}>
@@ -1382,7 +1383,7 @@ export default function Room() {
       </div>
 
       {/* ── Tab içeriği ── */}
-      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div className="room-main" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
 
         {/* İTEM SEKMESİ */}
         {tab === 'items' && (

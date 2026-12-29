@@ -1,0 +1,34 @@
+
+.lg-root{position:fixed;inset:0;overflow-y:auto;background:linear-gradient(180deg,#060818 0%,#141033 55%,#2a1650 100%);color:#e2e8f0}
+.lg-scene{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lg-star{position:absolute;border-radius:50%;background:#fff;opacity:.25;animation:lg-twinkle 3.6s ease-in-out infinite}
+.lg-moon{position:absolute;top:6%;right:10%;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 36% 34%,#fffdf0,#f3e7b8 60%,#d9c98c);box-shadow:0 0 50px 14px rgba(243,231,184,.18)}
+.lg-village{position:absolute;bottom:0;left:0;width:100%;height:min(30vh,240px)}
+.lg-windows{animation:lg-flicker 4s ease-in-out infinite}
+.lg-main{position:relative;min-height:100%;box-sizing:border-box;max-width:400px;margin:0 auto;padding:32px 20px 24px;display:flex;flex-direction:column;justify-content:center;gap:22px;animation:lg-rise .5s ease both}
+.lg-header{text-align:center}
+.lg-logo{font-size:56px;line-height:1;filter:drop-shadow(0 6px 18px rgba(167,139,250,.5))}
+.lg-hello{margin:14px 0 2px;font-size:14px;color:#a78bfa;font-weight:600}
+.lg-header h1{margin:0;font-size:32px;font-weight:800;letter-spacing:-.02em}
+.lg-tagline{margin:8px auto 0;max-width:300px;font-size:13px;line-height:1.6;color:#94a3b8}
+.lg-card{background:rgba(12,13,24,.86);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.lg-choice{display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px;border-radius:16px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:#e2e8f0;cursor:pointer;text-align:left;font:inherit;transition:transform .14s,border-color .14s,background .14s}
+.lg-choice:hover:not(:disabled){transform:translateY(-1px);border-color:rgba(167,139,250,.55);background:rgba(124,58,237,.14)}
+.lg-choice:disabled{opacity:.6;cursor:default}
+.lg-choice.lg-google{background:#fff;color:#1e293b}
+.lg-choice.lg-google:hover:not(:disabled){background:#f1f5f9}
+.lg-choice.lg-google:disabled{background:#cbd5e1}
+.lg-choice-icon{width:28px;display:flex;justify-content:center;font-size:22px}
+.lg-choice-text{flex:1;display:flex;flex-direction:column;gap:2px}
+.lg-choice-text strong{font-size:14px}
+.lg-choice-text small{font-size:11px;opacity:.65}
+.lg-choice-arrow{font-size:20px;opacity:.45}
+.lg-back{align-self:flex-start;background:none;border:none;color:#a78bfa;font-size:12px;cursor:pointer;padding:0}
+.lg-primary{width:100%;padding:13px 0;border-radius:14px;border:none;background:linear-gradient(135deg,#7c3aed,#a855f7);color:#fff;font-size:14px;font-weight:700;cursor:pointer}
+.lg-primary:disabled{background:rgba(255,255,255,.07);color:#475569;cursor:default}
+.lg-note{margin:0;font-size:11px;line-height:1.6;color:#64748b;text-align:center}
+.lg-footer{font-size:11px;line-height:1.6;color:#94a3b8;text-align:center;text-shadow:0 1px 6px #000}
+@keyframes lg-twinkle{0%,100%{opacity:.2}50%{opacity:.9}}
+@keyframes lg-flicker{0%,100%{opacity:.9}50%{opacity:.55}}
+@keyframes lg-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.lg-star,.lg-windows,.lg-main{animation:none}}

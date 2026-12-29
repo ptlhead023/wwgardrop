@@ -9,9 +9,9 @@ import AvatarRender from './AvatarRender';
 import { loadItems } from './ItemCache';
 import { buildSlugMap } from './utils';
 import Friends from './Friends';
-
-const WW_API_HEADERS = { Authorization: 'Bot SkwmB22hkrioXrfrr18FyDKS2fURYBKXhY0ZoacrPmKOyMaZdnm2a0WVmq2AKzO2' };
-const WW_API_BASE    = 'https://api.wolvesville.com';
+import AccountLinks from './AccountLinks';
+import { wwFetch } from './wwApi';
+import { forgetGuest } from './session';
 
 const SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 const SYNC_LS_KEY      = 'ww_last_sync';
@@ -23,7 +23,7 @@ function syncCooldownLeft() { return Math.max(0, SYNC_COOLDOWN_MS - (Date.now() 
 /** WW API: ID ile oyuncu verisi. sentRosesCount / receivedRosesCount (API dökümanına göre) */
 async function fetchWWPlayerById(wwId) {
   try {
-    const res = await fetch(`${WW_API_BASE}/players/${wwId}`, { headers: WW_API_HEADERS });
+    const res = await wwFetch(`/players/${encodeURIComponent(wwId)}`);
     if (!res.ok) return null;
     const data = await res.json();
     if (!data) return null;
@@ -39,10 +39,7 @@ async function fetchWWPlayerById(wwId) {
 /** WW API: Nick ile oyuncu ara */
 async function fetchWWPlayerByNick(nickname) {
   try {
-    const res = await fetch(
-      `${WW_API_BASE}/players/search?username=${encodeURIComponent(nickname)}`,
-      { headers: WW_API_HEADERS }
-    );
+    const res = await wwFetch(`/players/search?username=${encodeURIComponent(nickname)}`);
     if (!res.ok) return null;
     const data = await res.json();
     if (!data) return null;
@@ -54,11 +51,6 @@ async function fetchWWPlayerByNick(nickname) {
       sentRoses, receivedRoses, rosesPrivate: sentRoses === -1 || receivedRoses === -1,
     };
   } catch { return null; }
-}
-
-function generateCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
 }
 
 // ── Hesap Silme Modalı ───────────────────────────────────────────────────────
@@ -100,8 +92,7 @@ function DeleteAccountModal({ user, userDoc, onClose, onDeleted }) {
       batch.delete(doc(db, 'users', uid));
       await batch.commit();
 
-      sessionStorage.removeItem('ww_uid');
-      sessionStorage.removeItem('ww_nick');
+      if (userDoc?.authType === 'guest') forgetGuest();
       onDeleted();
     } catch (e) {
       setError('Silme başarısız: ' + e.message);
@@ -160,114 +151,6 @@ function DeleteAccountModal({ user, userDoc, onClose, onDeleted }) {
   );
 }
 
-// ── WW Bağlama Modalı (sadece Google kullanıcıları) ──────────────────────────
-function WWLinkModal({ userId, onClose, onLinked }) {
-  const [nick, setNick]     = useState('');
-  const [code, setCode]     = useState(() => generateCode());
-  const [step, setStep]     = useState('form');
-  const [busy, setBusy]     = useState(false);
-  const [error, setError]   = useState('');
-  const [copied, setCopied] = useState(false);
-  const [retryLeft, setRetryLeft] = useState(0);
-
-  const bioCode = `wwkod:${code}`;
-  const copyCode = () => navigator.clipboard.writeText(bioCode).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
-
-  const handleNext = async () => {
-    setError('');
-    const n = nick.trim();
-    if (!n) return setError('Wolvesville nickini gir.');
-    const snap = await getDocs(query(collection(db, 'users'), where('ww.nick', '==', n.toLowerCase())));
-    if (!snap.empty && snap.docs[0].id !== userId) return setError('Bu nick başka bir hesaba bağlı.');
-    setStep('verify');
-  };
-
-  const handleVerify = async () => {
-    setError(''); setBusy(true);
-    let success = false;
-    try {
-      const player = await fetchWWPlayerByNick(nick.trim());
-      if (!player) {
-        setCode(generateCode()); setRetryLeft(60);
-        const t = setInterval(() => setRetryLeft(p => { if (p <= 1) { clearInterval(t); return 0; } return p - 1; }), 1000);
-        setError('Biyografi okunamadı. Yeni kod üretildi, 1 dk bekleyin.');
-        return;
-      }
-      if (!player.personalMessage?.toLowerCase().includes(`wwkod:${code}`.toLowerCase())) {
-        return setError('Biyografinde kod bulunamadı.');
-      }
-      const sentRoses     = player.rosesPrivate ? 0 : Math.max(0, player.sentRoses);
-      const receivedRoses = player.rosesPrivate ? 0 : Math.max(0, player.receivedRoses);
-      const roseCoins     = sentRoses;
-
-      await setDoc(doc(db, 'users', userId), {
-        ww: { nick: nick.trim().toLowerCase(), username: nick.trim(), id: player.id ?? null, verified: true, verifiedAt: serverTimestamp(), lastSentRoses: sentRoses, lastReceivedRoses: receivedRoses, lastRoseUpdate: serverTimestamp(), rosesPrivate: player.rosesPrivate },
-        coins: increment(500 + roseCoins),
-      }, { merge: true });
-
-      await addDoc(collection(db, 'notifications'), {
-        userId, type: 'ww_linked', read: false, createdAt: serverTimestamp(),
-        data: { message: `WW hesabın bağlandı! +500 �${roseCoins > 0 ? ` + ${roseCoins.toLocaleString()} � gül geliri` : ''} kazandın.`, coinsEarned: 500 + roseCoins },
-      });
-      if (roseCoins > 0) {
-        await addDoc(collection(db, 'notifications'), {
-          userId, type: 'rose_income', read: false, createdAt: serverTimestamp(),
-          data: { sentRoses, receivedRoses, coinsEarned: roseCoins, message: `${sentRoses.toLocaleString()} gülün ${roseCoins.toLocaleString()} � altına dönüştürüldü!` },
-        });
-      }
-      success = true; onLinked(nick.trim());
-    } catch (e) { setError('Hata: ' + e.message); }
-    finally { if (!success) setBusy(false); }
-  };
-
-  return (
-    <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(3,7,18,0.92)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div style={{ width: '100%', maxWidth: 380, background: '#0f1117', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 24, padding: '32px 26px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ fontSize: 32 }}>🐺</span>
-          <div>
-            <p style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0' }}>WW Hesabını Bağla</p>
-            <p style={{ fontSize: 12, color: '#475569' }}>+<span style={{ color: '#fbbf24', fontWeight: 700 }}>500 �</span> + gül geliri</p>
-          </div>
-          <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#475569', fontSize: 18, cursor: 'pointer' }}>✕</button>
-        </div>
-
-        {step === 'form' ? (
-          <>
-            <input autoFocus value={nick} onChange={e => { setNick(e.target.value); setError(''); }} onKeyDown={e => e.key === 'Enter' && handleNext()} placeholder="Wolvesville oyun nickin"
-              style={{ padding: '12px 14px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.04)', color: '#e2e8f0', fontSize: 14, outline: 'none', width: '100%', boxSizing: 'border-box' }} />
-            <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.2)', display: 'flex', gap: 8 }}>
-              <span>🌹</span>
-              <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.5 }}>Gül istatistiklerini <strong style={{ color: '#fbbf24' }}>herkese açık</strong> tut — gizliyse gül geliri olmaz.</p>
-            </div>
-            {error && <p style={{ fontSize: 12, color: '#f87171', textAlign: 'center' }}>{error}</p>}
-            <button onClick={handleNext} disabled={!nick.trim()} style={{ padding: '12px 0', borderRadius: 12, border: 'none', background: nick.trim() ? 'linear-gradient(135deg,#7c3aed,#a855f7)' : 'rgba(255,255,255,0.06)', color: nick.trim() ? '#fff' : '#334155', fontSize: 14, fontWeight: 700, cursor: nick.trim() ? 'pointer' : 'default' }}>Devam →</button>
-          </>
-        ) : (
-          <>
-            <div style={{ background: 'rgba(34,197,94,0.07)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 12, padding: '12px 14px' }}>
-              <p style={{ fontSize: 12, color: '#4ade80', fontWeight: 700, marginBottom: 6 }}>📋 Doğrulama</p>
-              <p style={{ fontSize: 11, color: '#64748b' }}>1. Kodu kopyala → 2. WW → Profil → Biyografi → yapıştır → 3. Doğrula</p>
-            </div>
-            <div style={{ background: '#1e1e2e', border: '1px dashed rgba(34,197,94,0.4)', borderRadius: 10, padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <code style={{ fontSize: 13, color: '#4ade80', fontWeight: 700 }}>{bioCode}</code>
-              <button onClick={copyCode} style={{ background: copied ? 'rgba(34,197,94,0.15)' : 'transparent', border: '1px solid rgba(34,197,94,0.3)', borderRadius: 8, padding: '5px 10px', color: '#4ade80', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{copied ? '✓' : 'Kopyala'}</button>
-            </div>
-            {error && <p style={{ fontSize: 12, color: '#f87171', textAlign: 'center' }}>{error}</p>}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => { setStep('form'); setError(''); }} style={{ flex: 1, padding: '10px 0', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', background: 'transparent', color: '#475569', fontSize: 13, cursor: 'pointer' }}>← Geri</button>
-              <button onClick={handleVerify} disabled={busy || retryLeft > 0}
-                style={{ flex: 2, padding: '10px 0', borderRadius: 12, border: 'none', background: (!busy && !retryLeft) ? 'linear-gradient(135deg,#059669,#34d399)' : 'rgba(255,255,255,0.06)', color: (!busy && !retryLeft) ? '#fff' : '#334155', fontSize: 13, fontWeight: 700, cursor: (!busy && !retryLeft) ? 'pointer' : 'default' }}>
-                {busy ? '⏳' : retryLeft > 0 ? `Bekle (${retryLeft}s)` : '✓ Doğrula'}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function Row({ label, children }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', padding: '13px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
@@ -312,7 +195,6 @@ export default function Profile() {
   const [nameVal,      setNameVal]      = useState('');
   const [nameBusy,     setNameBusy]     = useState(false);
   const [nameErr,      setNameErr]      = useState('');
-  const [wwLinkOpen,   setWwLinkOpen]   = useState(false);
   const [deleteOpen,   setDeleteOpen]   = useState(false);
   const [syncBusy,     setSyncBusy]     = useState(false);
   const [syncResult,   setSyncResult]   = useState(null);
@@ -364,7 +246,6 @@ export default function Profile() {
   const coins          = d?.coins ?? 0;
   const isAdmin        = d?.isAdmin === true;
   const wwLinked       = d?.ww?.verified === true || d?.authType === 'ww';
-  const isWWUser       = d?.authType === 'ww';
   const isAnon         = d?.isAnonymous === true;
   const hideFromSearch = d?.hideFromSearch === true;
   const wardrobeHidden = d?.wardrobeHidden === true;
@@ -410,7 +291,7 @@ export default function Profile() {
           await addDoc(collection(db, 'notifications'), {
             userId: user.uid, type: 'rose_income', read: false, createdAt: serverTimestamp(),
             data: { sentRoses: newSent, sentDiff, coinsEarned, nickChanged, newNick: nickChanged ? newUsername : null,
-              message: `${sentDiff.toLocaleString()} yeni gülün ${coinsEarned.toLocaleString()} � altına dönüştürüldü!${nickChanged ? ` Nick: ${newUsername}` : ''}` },
+              message: `${sentDiff.toLocaleString()} yeni gülün ${coinsEarned.toLocaleString()} 🪙 altına dönüştürüldü!${nickChanged ? ` Nick: ${newUsername}` : ''}` },
           });
         } else {
           await setDoc(doc(db, 'users', user.uid), updateData, { merge: true });
@@ -455,14 +336,11 @@ export default function Profile() {
 
   return (
     <div style={{ minHeight: '100dvh', background: '#030712', overflowY: 'auto' }}>
-      {wwLinkOpen && !wwLinked && (
-        <WWLinkModal userId={user.uid} onClose={() => setWwLinkOpen(false)} onLinked={() => { setWwLinkOpen(false); refreshUserDoc(); }} />
-      )}
       {deleteOpen && (
         <DeleteAccountModal user={user} userDoc={d} onClose={() => setDeleteOpen(false)} onDeleted={logout} />
       )}
 
-      <div style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px 32px', display: 'flex', flexDirection: 'column', gap: 0 }}>
+      <div className="page-col profile" style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px 32px', display: 'flex', flexDirection: 'column', gap: 0 }}>
         <p style={{ fontSize: 20, fontWeight: 800, color: '#e2e8f0', marginBottom: 16 }}>Profil</p>
 
         {/* Avatar Kartı */}
@@ -500,7 +378,7 @@ export default function Profile() {
         {/* İstatistik Kutucukları */}
         <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
           {[
-            { label: 'Altın',      val: `� ${coins.toLocaleString()}`, color: '#fbbf24' },
+            { label: 'Altın',      val: `🪙 ${coins.toLocaleString()}`, color: '#fbbf24' },
             { label: 'Arkadaşlar', val: `${(d?.friends || []).length} / ${d?.friendSlots || 3}`, color: '#60a5fa' },
           ].map(s => (
             <div key={s.label} style={{ flex: 1, padding: '14px 16px', borderRadius: 16, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', textAlign: 'center' }}>
@@ -540,7 +418,7 @@ export default function Profile() {
                 {syncResult.rosesPrivate
                   ? <p style={{ fontSize: 11, color: '#f87171' }}>Gül istatistikleri gizli — gelir hesaplanamadı.</p>
                   : syncResult.coinsEarned > 0
-                    ? <p style={{ fontSize: 11, color: '#4ade80', lineHeight: 1.5 }}>✅ +{syncResult.coinsEarned.toLocaleString()} � ({syncResult.sentDiff?.toLocaleString()} yeni gül){syncResult.nickChanged && <><br />Nick güncellendi: <strong>{syncResult.newNick}</strong></>}</p>
+                    ? <p style={{ fontSize: 11, color: '#4ade80', lineHeight: 1.5 }}>✅ +{syncResult.coinsEarned.toLocaleString()} 🪙 ({syncResult.sentDiff?.toLocaleString()} yeni gül){syncResult.nickChanged && <><br />Nick güncellendi: <strong>{syncResult.newNick}</strong></>}</p>
                     : <p style={{ fontSize: 11, color: '#64748b' }}>Yeni gül geliri yok.{syncResult.nickChanged && <> Nick: <strong style={{ color: '#e2e8f0' }}>{syncResult.newNick}</strong></>}</p>}
               </div>
             )}
@@ -564,6 +442,8 @@ export default function Profile() {
           </div>
         )}
 
+        <AccountLinks userId={user.uid} data={d} onChanged={refreshUserDoc} />
+
         {/* Arkadaş Sistemi */}
         <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 18, padding: '16px', marginBottom: 12 }}>
           <Friends />
@@ -586,18 +466,6 @@ export default function Profile() {
           <Row label="Mesaj Baloncukları">
             <span style={{ fontSize: 11, color: bubblesOn ? '#a78bfa' : '#334155' }}>{bubblesOn ? 'Açık' : 'Kapalı'}</span>
             <Toggle on={bubblesOn} onToggle={() => toggleField('showMessageBubbles', bubblesOn)} />
-          </Row>
-          <Row label="Wolvesville">
-            {wwLinked ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: '#4ade80' }}>🐺 {wwData?.username || wwData?.nick}</span>
-                <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 6, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.2)', color: '#4ade80' }}>Bağlı</span>
-              </div>
-            ) : !isWWUser ? (
-              <button onClick={() => setWwLinkOpen(true)} style={{ padding: '6px 14px', borderRadius: 10, border: '1px solid rgba(124,58,237,0.3)', background: 'rgba(124,58,237,0.08)', color: '#a78bfa', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-                Bağla +500 �
-              </button>
-            ) : null}
           </Row>
         </Section>
 

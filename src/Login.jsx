@@ -1,47 +1,35 @@
 import { useState, useEffect, useRef } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, provider, db } from './firebase';
-import { useAuth } from './App';
+import { wwFetch } from './wwApi';
+import { saveSession, rememberName, getLastName, loginAsGuest, GUEST_REGION } from './session';
 import {
   doc, getDoc, setDoc, serverTimestamp, collection, query,
-  where, getDocs, increment, addDoc,
+  where, getDocs, addDoc,
 } from 'firebase/firestore';
+import './Login.css';
 
-const TAB = { GOOGLE: 'google', WW: 'ww' };
 const WW_MODE = { LOGIN: 'login', REGISTER: 'register' };
 const WW_STEP = { FORM: 'form', VERIFY: 'verify' };
+const SCREEN  = { HOME: 'home', WW: 'ww', GUEST: 'guest' };
 
 const COOLDOWN_KEY = 'ww_reg_cooldown';
 const COOLDOWN_MS = 10 * 60 * 1000;
 
-const WW_API_HEADERS = { Authorization: 'Bot SkwmB22hkrioXrfrr18FyDKS2fURYBKXhY0ZoacrPmKOyMaZdnm2a0WVmq2AKzO2' };
-const WW_API_BASE = 'https://api.wolvesville.com';
-
-/**
- * WW API: Oyuncu bilgilerini çek (biyografi + id + roses)
- * Döner: { id, personalMessage, sentRoses, receivedRoses, rosesPrivate }
- */
+/** WW API: Oyuncu bilgilerini çek (biyografi + id + roses) */
 async function fetchWWPlayer(nickname) {
   try {
-    const res = await fetch(
-      `${WW_API_BASE}/players/search?username=${encodeURIComponent(nickname)}`,
-      { headers: WW_API_HEADERS }
-    );
+    const res = await wwFetch(`/players/search?username=${encodeURIComponent(nickname)}`);
     if (!res.ok) return null;
     const data = await res.json();
     if (!data) return null;
-
-    // sentRoses / receivedRoses -1 ise gizli
-    const sentRoses = data.sentRoses ?? -1;
-    const receivedRoses = data.receivedRoses ?? -1;
-    const rosesPrivate = sentRoses === -1 || receivedRoses === -1;
-
+    const sentRoses     = data.sentRosesCount     ?? data.sentRoses     ?? -1;
+    const receivedRoses = data.receivedRosesCount ?? data.receivedRoses ?? -1;
     return {
       id: data.id ?? null,
       personalMessage: data.personalMessage ?? null,
-      sentRoses,
-      receivedRoses,
-      rosesPrivate,
+      sentRoses, receivedRoses,
+      rosesPrivate: sentRoses === -1 || receivedRoses === -1,
     };
   } catch {
     return null;
@@ -74,111 +62,172 @@ function inputStyle(extra = {}) {
   };
 }
 
-export default function Login() {
-  const { setView, VIEWS, user } = useAuth();
+// Yıldızlar sabit konumlu — her render'da yer değiştirmesin
+const STARS = Array.from({ length: 46 }, (_, i) => ({
+  left: (i * 61.8) % 100,
+  top: (i * 37.3) % 62,
+  size: 1 + (i % 3) * 0.6,
+  delay: (i % 9) * 0.45,
+}));
 
-  const [tab, setTab] = useState(TAB.GOOGLE);
-  const [busy, setBusy] = useState(false);
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 5)  return 'İyi geceler';
+  if (h < 12) return 'Günaydın';
+  if (h < 18) return 'İyi günler';
+  return 'İyi akşamlar';
+}
+
+function Scene() {
+  return (
+    <div className="lg-scene" aria-hidden="true">
+      {STARS.map((s, i) => (
+        <span key={i} className="lg-star" style={{ left: `${s.left}%`, top: `${s.top}%`, width: s.size, height: s.size, animationDelay: `${s.delay}s` }} />
+      ))}
+      <div className="lg-moon" />
+      <svg className="lg-village" viewBox="0 0 400 110" preserveAspectRatio="xMidYMax slice">
+        <path fill="#14112b" d="M0 70 Q60 38 130 62 T270 52 T400 60 V110 H0Z" />
+        <path fill="#0a0916" d="M0 110V88l14-30 14 30 10-22 12 24h16V70l18-16 18 16v20h16l12-38 12 38h14V66h8V54l9-14 9 14v12h8v24h20l13-28 13 28h16V74l20-18 20 18v16h14l11-34 11 34 10-20 12 26h24v20Z" />
+        <g className="lg-windows" fill="#fbbf24">
+          <rect x="79" y="74" width="5" height="6" /><rect x="91" y="74" width="5" height="6" />
+          <rect x="175" y="60" width="4" height="7" /><rect x="279" y="78" width="5" height="6" />
+          <rect x="291" y="78" width="5" height="6" />
+        </g>
+      </svg>
+    </div>
+  );
+}
+
+const GoogleIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 48 48">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+);
+
+function Choice({ icon, title, desc, onClick, disabled, className = '' }) {
+  return (
+    <button className={`lg-choice ${className}`} onClick={onClick} disabled={disabled}>
+      <span className="lg-choice-icon">{icon}</span>
+      <span className="lg-choice-text">
+        <strong>{title}</strong>
+        <small>{desc}</small>
+      </span>
+      <span className="lg-choice-arrow">›</span>
+    </button>
+  );
+}
+
+function GuestPanel({ config }) {
+  const [name, setName]   = useState(() => getLastName() || '');
+  const [busy, setBusy]   = useState(false);
   const [error, setError] = useState(null);
+  const valid = name.trim().length >= 2;
 
-  useEffect(() => {
-    if (user) setView(VIEWS.HOME);
-  }, [user]);
-
-  const googleSignIn = async () => {
-    setError(null); setBusy(true);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true); setError(null);
     try {
-      await signInWithPopup(auth, provider);
-    } catch (e) {
-      if (e.code !== 'auth/popup-closed-by-user')
-        setError('Google girişi başarısız. Tekrar deneyin.');
+      await loginAsGuest(name.trim(), config);
+      window.location.reload();
+    } catch (err) {
+      setError(err.message || 'Giriş yapılamadı.');
       setBusy(false);
     }
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, background: '#030712',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
-    }}>
-      <div style={{
-        width: '100%', maxWidth: 400,
-        background: '#0f1117',
-        border: '1px solid rgba(255,255,255,0.07)',
-        borderRadius: 24, overflow: 'hidden',
-        maxHeight: "90vh",
-        overflowY: "auto"
-      }}>
-        <div style={{ padding: '36px 32px 0', textAlign: 'center' }}>
-          <div style={{ fontSize: 44, marginBottom: 10 }}>🐺</div>
-          <p style={{ fontSize: 20, fontWeight: 800, color: '#e2e8f0', marginBottom: 4 }}>
-            ww gardrop
-          </p>
-          <p style={{ fontSize: 12, color: '#475569', marginBottom: 28 }}>
-            hiçbir hesabınızına ait şifreniz alınmaz veya istenmez
-          </p>
-          <p style={{ fontSize: 12, color: '#475569', marginBottom: 28 }}>
-            uygulama test aşamasındadır. ww ile kayıt yaparken uygulamayı arkaplana atın tamamen kapamayın
-          </p>
-
-          <div style={{
-            display: 'flex', background: 'rgba(255,255,255,0.04)',
-            borderRadius: 12, padding: 3, marginBottom: 28,
-          }}>
-            {[[TAB.GOOGLE, '🔵 Google'], [TAB.WW, '🐺 Wolvesville']].map(([t, label]) => (
-              <button key={t} onClick={() => { setTab(t); setError(null); }}
-                style={{
-                  flex: 1, padding: '8px 0', borderRadius: 10,
-                  border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                  transition: 'all 0.14s',
-                  background: tab === t ? '#1e1e2e' : 'transparent',
-                  color: tab === t ? '#e2e8f0' : '#475569',
-                  boxShadow: tab === t ? '0 1px 6px rgba(0,0,0,0.4)' : 'none',
-                }}
-              >{label}</button>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ padding: '0 32px 36px' }}>
-          {tab === TAB.GOOGLE && <GooglePanel busy={busy} googleSignIn={googleSignIn} error={error} />}
-          {tab === TAB.WW && <WWPanel setView={setView} VIEWS={VIEWS} />}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function GooglePanel({ busy, googleSignIn, error }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <button onClick={googleSignIn} disabled={busy}
-        style={{
-          width: '100%', padding: '13px 0', borderRadius: 14,
-          border: '1px solid rgba(255,255,255,0.1)',
-          background: busy ? 'rgba(255,255,255,0.04)' : '#fff',
-          color: busy ? '#64748b' : '#1e293b',
-          fontSize: 14, fontWeight: 700, cursor: busy ? 'not-allowed' : 'pointer',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
-          transition: 'all 0.14s',
-        }}
-      >
-        {busy ? <Spinner /> : (
-          <svg width="18" height="18" viewBox="0 0 48 48">
-            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
-          </svg>
-        )}
-        {busy ? 'Giriş yapılıyor…' : 'Google ile Giriş Yap'}
+    <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <input autoFocus value={name} maxLength={24} placeholder="Sana nasıl seslenelim?"
+        onChange={e => { setName(e.target.value); setError(null); }} style={inputStyle({ textAlign: 'center', fontSize: 16 })} />
+      <button type="submit" className="lg-primary" disabled={!valid || busy}>
+        {busy ? <Spinner /> : 'Misafir olarak gir →'}
       </button>
+      <p className="lg-note">
+        Misafirler Bölge {GUEST_REGION}’ye yerleştirilir. Güvenlik için isim, cihaz ve IP bilgisi kaydedilir.
+        Hesabın bu cihaza bağlıdır; istediğin zaman profilinden Google veya Wolvesville bağlayabilirsin.
+      </p>
       {error && <ErrorBox msg={error} />}
+    </form>
+  );
+}
+
+export default function Login({ config, externalError, clearExternalError }) {
+  const [screen, setScreen] = useState(SCREEN.HOME);
+  const [busy, setBusy]     = useState(false);
+  const [error, setError]   = useState(null);
+  const lastName = getLastName();
+
+  const googleOn = config?.googleAuthEnabled !== false;
+  const wwOn     = config?.wwAuthEnabled !== false;
+  const guestOn  = config?.guestAuthEnabled !== false;
+
+  // Kayıt reddi gibi hatalarda butonu tekrar aç
+  useEffect(() => { if (externalError) setBusy(false); }, [externalError]);
+
+  const googleSignIn = async () => {
+    setError(null); clearExternalError?.(); setBusy(true);
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (e) {
+      if (e.code !== 'auth/popup-closed-by-user') setError('Google girişi başarısız. Tekrar deneyin.');
+      setBusy(false);
+    }
+  };
+
+  const go = (s) => { setError(null); clearExternalError?.(); setScreen(s); };
+
+  return (
+    <div className="lg-root">
+      <Scene />
+      <main className="lg-main">
+        <header className="lg-header">
+          <div className="lg-logo">🐺</div>
+          <p className="lg-hello">{greeting()}{lastName ? `, ${lastName}` : ''}</p>
+          <h1>WW Gardrop</h1>
+          <p className="lg-tagline">Köyün kapısı açık. Kombinini kur, odana gel, arkadaşlarınla takıl.</p>
+        </header>
+
+        <section className="lg-card">
+          {screen === SCREEN.HOME && (
+            <>
+              {googleOn && (
+                <Choice className="lg-google" icon={busy ? <Spinner /> : <GoogleIcon />} disabled={busy}
+                  title="Google ile devam et" desc="Tek dokunuş, ilerlemen her cihazda" onClick={googleSignIn} />
+              )}
+              {wwOn && (
+                <Choice icon="🐺" title="Wolvesville hesabınla" desc="Nick + PIN, güllerin altına dönsün" onClick={() => go(SCREEN.WW)} />
+              )}
+              {guestOn && (
+                <Choice icon="👋" title="Misafir olarak bak" desc="Sadece bir isim yeter" onClick={() => go(SCREEN.GUEST)} />
+              )}
+              {!googleOn && !wwOn && !guestOn && <p className="lg-note">Girişler şu an kapalı.</p>}
+              <p className="lg-note">🔗 Google ve Wolvesville’i sonradan profilinden birbirine bağlayabilirsin.</p>
+            </>
+          )}
+
+          {screen !== SCREEN.HOME && (
+            <>
+              <button className="lg-back" onClick={() => go(SCREEN.HOME)}>← Geri</button>
+              {screen === SCREEN.WW && <WWPanel registrationEnabled={config?.registrationEnabled !== false} />}
+              {screen === SCREEN.GUEST && <GuestPanel config={config} />}
+            </>
+          )}
+          {(error || externalError) && <ErrorBox msg={error || externalError} />}
+        </section>
+
+        <footer className="lg-footer">
+          Hiçbir hesabının şifresi istenmez. Uygulama test aşamasındadır; WW ile kayıt olurken uygulamayı arka plana al, tamamen kapatma.
+        </footer>
+      </main>
     </div>
   );
 }
 
-function WWPanel({ setView, VIEWS }) {
+function WWPanel({ registrationEnabled }) {
   const [mode, setMode] = useState(WW_MODE.LOGIN);
   const [step, setStep] = useState(WW_STEP.FORM);
 
@@ -252,8 +301,8 @@ function WWPanel({ setView, VIEWS }) {
   };
 
   const doLogin = (uid, displayName) => {
-    sessionStorage.setItem('ww_uid', uid);
-    sessionStorage.setItem('ww_nick', displayName);
+    saveSession(uid, 'ww');
+    rememberName(displayName);
     window.location.reload();
   };
 
@@ -278,7 +327,11 @@ function WWPanel({ setView, VIEWS }) {
       const userDocSnap = snap.docs[0];
       const userData = userDocSnap.data();
 
-      if (!userData?.ww?.pin || userData.ww.pin !== pin) {
+      if (!userData?.ww?.pin) {
+        setError('Bu hesapta WW PIN’i yok. Google ile girip Profil → Bağlı Hesaplar’dan PIN belirle.');
+        return;
+      }
+      if (userData.ww.pin !== pin) {
         setError('Hatalı PIN girdiniz.');
         return;
       }
@@ -314,6 +367,8 @@ function WWPanel({ setView, VIEWS }) {
     const n = nick.trim();
     if (!n) return setError('Oyun nickini girin.');
     if (pin.length < 4) return setError('PIN kodu en az 4 haneli olmalıdır.');
+
+    if (!registrationEnabled) return setError('Yeni kayıtlar şu an kapalı.');
 
     setBusy(true);
     try {
@@ -370,7 +425,9 @@ function WWPanel({ setView, VIEWS }) {
         setPlayerData(player);
       }
 
-      const uid = `ww_${nick.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+      let uid = `ww_${nick.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+      // Aynı id'de başka bir hesap varsa üzerine yazma
+      if ((await getDoc(doc(db, 'users', uid))).exists()) uid = `${uid}_${Date.now().toString(36)}`;
       const ref = doc(db, 'users', uid);
 
       // Gül parası: gönderilen güller = 1 gül → 1 coin

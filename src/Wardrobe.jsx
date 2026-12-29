@@ -107,7 +107,7 @@ function Modal({ open, onClose, title, children, width = 460 }) {
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9000, background:'rgba(0,0,0,0.72)', backdropFilter:'blur(5px)', display:'flex', alignItems:'flex-end', justifyContent:'center' }}>
+    <div className="sheet" onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9000, background:'rgba(0,0,0,0.72)', backdropFilter:'blur(5px)', display:'flex', alignItems:'flex-end', justifyContent:'center' }}>
       <div onClick={e => e.stopPropagation()} style={{ width:'100%', maxWidth:width, background:'#15151e', borderRadius:'20px 20px 0 0', border:'1px solid rgba(255,255,255,0.1)', maxHeight:'88vh', display:'flex', flexDirection:'column', animation:'slideUp 0.22s cubic-bezier(0.34,1.56,0.64,1)' }}>
         <style>{`@keyframes slideUp{from{transform:translateY(60px);opacity:0}to{transform:translateY(0);opacity:1}}`}</style>
         <div style={{ display:'flex', justifyContent:'center', padding:'10px 0 0' }}>
@@ -616,7 +616,7 @@ function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove =
           }
         }) : undefined}
         style={{ flex:1, overflowY:'auto', padding:'6px 8px 12px' }}>
-        <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:6 }}>
+        <div className="thumb-grid" style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:6 }}>
           {processed.slice(0, visible).map(item => (
             <ItemCard key={item.id} item={item} selected={item.id === selectedId}
               onClick={() => onSelect(item.id === selectedId ? null : item.id)}
@@ -954,7 +954,7 @@ function EditNameModal({ open, onClose, wardrobe, onSave, allTags }) {
 
   if (!open) return null;
   return (
-    <div onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9000, background:'rgba(0,0,0,0.7)', backdropFilter:'blur(5px)', display:'flex', alignItems:'flex-end', justifyContent:'center' }}>
+    <div className="sheet" onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9000, background:'rgba(0,0,0,0.7)', backdropFilter:'blur(5px)', display:'flex', alignItems:'flex-end', justifyContent:'center' }}>
       <div onClick={e => e.stopPropagation()} style={{ width:'100%', maxWidth:460, background:'#15151e', borderRadius:'20px 20px 0 0', border:'1px solid rgba(255,255,255,0.1)', maxHeight:'80vh', display:'flex', flexDirection:'column', animation:'slideUp 0.2s ease' }}>
         <style>{`@keyframes slideUp{from{transform:translateY(60px);opacity:0}to{transform:translateY(0);opacity:1}}`}</style>
         <div style={{ display:'flex', justifyContent:'center', padding:'10px 0 0' }}>
@@ -1132,10 +1132,10 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
   const tabLabel       = isGrave ? 'Mezar' : isSkin ? 'Deri' : (activeSlotDef?.label ?? 'İtem');
 
   return (
-    <div style={{ height: roomMode ? '100%' : '100dvh', display:'flex', flexDirection:'column', overflow:'hidden', background:'#07070f', color:'#e2e8f0', userSelect:'none' }}>
+    <div className="wd-shell" style={{ height: roomMode ? '100%' : '100dvh', display:'flex', flexDirection:'column', overflow:'hidden', background:'#07070f', color:'#e2e8f0', userSelect:'none' }}>
       {/* Avatar alanı — room modunda gizli */}
       {!roomMode && (
-      <div style={{ position:'relative', flex:'0 0 42vh', maxHeight:340, overflow:'hidden', background:'#0d0d1a', flexShrink:0 }}>
+      <div className="wd-stage" style={{ position:'relative', flex:'0 0 42vh', maxHeight:340, overflow:'hidden', background:'#0d0d1a', flexShrink:0 }}>
         <div style={{ position:'absolute', inset:0 }}>
           <div style={{ position:'absolute', inset:0, background:bgColor }} />
           {bgImageUrl && <img src={bgImageUrl} alt="" onError={() => setBgErr(true)} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }} />}
@@ -1161,7 +1161,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
             {wardrobe.name || `Gardrop`}
           </p>
         </div>
-        <div style={{ position:'absolute', bottom:0, left:'50%', transform:'translateX(-50%)', zIndex:10 }}>
+        <div className="stage-avatar" style={{ position:'absolute', bottom:0, left:'50%', transform:'translateX(-50%)', zIndex:10 }}>
           {isGrave
             ? <AvatarRender equippedItems={equipped} slugMap={slugMap} size={avatarSize} onlyGrave />
             : <AvatarRender equippedItems={avatarEquipped} slugMap={slugMap} size={avatarSize} />
@@ -1171,7 +1171,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
       )}
 
       {/* Alt panel */}
-      <div style={{ flex:1, display:'flex', flexDirection:'column', minHeight:0, background:'#111118', borderTop: roomMode ? 'none' : '2px solid rgba(255,255,255,0.07)' }}>
+      <div className="wd-panel" style={{ flex:1, display:'flex', flexDirection:'column', minHeight:0, background:'#111118', borderTop: roomMode ? 'none' : '2px solid rgba(255,255,255,0.07)' }}>
         {/* Tab bar */}
         <div style={{ display:'flex', flexShrink:0, borderBottom:'1px solid rgba(255,255,255,0.06)', overflowX:'auto' }}>
           {[['items',tabLabel],['detail','Detay'],['code','Kod'],...(roomMode ? [] : [['presets','Setler']])].map(([id,lbl]) => (
@@ -1254,7 +1254,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
             {isSkin && (
               <div style={{ padding:'12px 14px', overflowY:'auto', flex:1 }}>
                 <p style={{ fontSize:10, fontWeight:700, color:'#334155', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:12 }}>Deri Tonu</p>
-                <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:10 }}>
+                <div className="thumb-grid" style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:10 }}>
                   {SKIN_COLORS.map(n => (
                     <button key={n} onClick={() => setSkin(n)} style={{ aspectRatio:'1', borderRadius:12, background:SKIN_COLOR_HEX[n], border:`2px solid ${equipped.skinColor===n?'#fff':'transparent'}`, transform:equipped.skinColor===n?'scale(0.88)':'scale(1)', cursor:'pointer', transition:'all 0.12s' }} />
                   ))}
@@ -1272,7 +1272,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
                   <span style={{ fontSize:10, color:'#334155' }}>{backgrounds.length}</span>
                 </div>
                 <div style={{ flex:1, overflowY:'auto', padding:'8px 10px' }}>
-                  <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:7 }}>
+                  <div className="thumb-grid" style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:7 }}>
                     {backgrounds.map(bg => {
                       // API'nin farklı field formatlarını destekle
                       const getNightUrl = (bg) =>

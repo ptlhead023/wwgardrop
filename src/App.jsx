@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, getDoc, setDoc, serverTimestamp, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { setWwApiConfig } from './wwApi';
+import { getSession, clearSession, openGoogleSession, touchLogin, rememberName } from './session';
 import Login    from './Login';
 import Home     from './Home';
 import Profile  from './Profile';
@@ -114,7 +116,7 @@ function UsernameModal({ onSave }) {
 
 function BottomNav({ view, setView }) {
   return (
-    <div style={{ position:'fixed', bottom:0, left:0, right:0, zIndex:1000, background:'rgba(9,9,18,0.97)', backdropFilter:'blur(14px)', borderTop:'1px solid rgba(255,255,255,0.07)', display:'flex', height:60, paddingBottom:'env(safe-area-inset-bottom)' }}>
+    <div className="app-nav" style={{ position:'fixed', bottom:0, left:0, right:0, zIndex:1000, background:'rgba(9,9,18,0.97)', backdropFilter:'blur(14px)', borderTop:'1px solid rgba(255,255,255,0.07)', display:'flex', height:60, paddingBottom:'env(safe-area-inset-bottom)' }}>
       {NAV_ITEMS.map(item => {
         const active = view === item.view;
         return (
@@ -130,52 +132,33 @@ function BottomNav({ view, setView }) {
   );
 }
 
-async function fetchClientIP() {
-  try {
-    const r = await fetch('https://api.ipify.org?format=json');
-    const j = await r.json();
-    return j.ip || null;
-  } catch { return null; }
-}
+// Hesabın tek giriş yöntemi varsa bir kez hatırlatma
+const LINK_HINT_KEY = 'ww_link_hint_closed';
 
-async function createUserDoc(firebaseUser) {
-  const ref  = doc(db, 'users', firebaseUser.uid);
-  const snap = await getDoc(ref);
-  const ip   = await fetchClientIP();
-  if (!snap.exists()) {
-    await setDoc(ref, {
-      displayName:    null,
-      googleEmail:    firebaseUser.email || null,
-      authType:       'google',
-      coins:          50,
-      friendSlots:    3,
-      friends:        [],
-      isAnonymous:    false,
-      isBanned:       false,
-      isAdmin:        false,
-      fingerprint:    null,
-      ipv4:           ip,
-      ipv6:           null,
-      createdAt:      serverTimestamp(),
-      lastLoginAt:    serverTimestamp(),
-      ww:             null,
-      wardrobes:      [],
-      wardrobeSlots:  2,
-      wardrobeHidden: false,
-      favorites:      {},
-      favoriteSlots:  5,
-      equippedItems: {
-        bodyPaintSlug:'skin-2', skinColor:2,
-        avatarClothesBodyId:null, avatarEyesId:null, avatarHairId:null,
-        avatarHatId:null, avatarGlassesId:null, avatarFrontId:null,
-        avatarBackId:null, avatarMaskId:null, avatarMouthId:null,
-        gravestoneId:null, badgeId:null,
-      },
-    });
-    return true;
-  }
-  await setDoc(ref, { lastLoginAt: serverTimestamp(), ipv4: ip }, { merge: true });
-  return false;
+function LinkHint({ userDoc, onOpen }) {
+  const [closed, setClosed] = useState(() => {
+    try { return localStorage.getItem(LINK_HINT_KEY) === '1'; } catch { return false; }
+  });
+  const hasGoogle = !!userDoc.googleUid || userDoc.authType === 'google';
+  const hasWW     = !!userDoc.ww?.verified;
+  if (closed || (hasGoogle && hasWW)) return null;
+
+  const text = userDoc.authType === 'guest'
+    ? 'Misafirsin. İlerlemen kaybolmasın diye hesabını bağla.'
+    : `${hasGoogle ? 'Wolvesville' : 'Google'} hesabını da bağla, ikisiyle de gir.`;
+  const close = () => {
+    try { localStorage.setItem(LINK_HINT_KEY, '1'); } catch { /* depolama kapalı */ }
+    setClosed(true);
+  };
+
+  return (
+    <div style={{ display:'flex', alignItems:'center', gap:10, margin:'8px 12px 8px', padding:'10px 12px', borderRadius:14, background:'rgba(124,58,237,0.12)', border:'1px solid rgba(124,58,237,0.3)' }}>
+      <span style={{ fontSize:18 }}>🔗</span>
+      <p style={{ flex:1, fontSize:12, color:'#c4b5fd', margin:0 }}>{text}</p>
+      <button onClick={onOpen} style={{ padding:'6px 12px', borderRadius:9, border:'none', background:'#7c3aed', color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>Bağla</button>
+      <button onClick={close} aria-label="Kapat" style={{ background:'none', border:'none', color:'#64748b', cursor:'pointer', fontSize:14 }}>✕</button>
+    </div>
+  );
 }
 
 export default function App() {
@@ -187,16 +170,26 @@ export default function App() {
   const [needsName,    setNeedsName]    = useState(false);
   const [itemsVersion, setItemsVersion] = useState(null);
 
+  const [loginError,   setLoginError]   = useState(null);
+  const [config,       setConfig]       = useState(null);
+
   const userDocUnsubRef = useRef(null);
+  const configRef       = useRef(null);
 
   // ── Admin config dinleyici ──────────────────────────────────
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'admin', 'config'), (snap) => {
       if (snap.exists()) {
         const data = snap.data();
+        configRef.current = data;
+        setConfig(data);
+        setWwApiConfig(data);
         setMaintenance(data.maintenanceMode ? (data.maintenanceMessage || '') : null);
         setItemsVersion(data.itemsVersion || null);
       } else {
+        configRef.current = null;
+        setConfig(null);
+        setWwApiConfig(null);
         setMaintenance(null);
       }
       setConfigLoaded(true);
@@ -229,106 +222,90 @@ export default function App() {
     }
   }, []);
 
-  // ── Auth state ──────────────────────────────────────────────
-  useEffect(() => {
-    const wwUid  = sessionStorage.getItem('ww_uid');
-    const wwNick = sessionStorage.getItem('ww_nick');
+  // ── Oturum açma ─────────────────────────────────────────────
+  // id: users/{id} dokümanı, method: 'google' | 'ww' | 'guest'
+  const enterSession = useCallback(async (id, method) => {
+    const snap = await getDoc(doc(db, 'users', id));
+    if (!snap.exists()) return false;
+    const data = { id, ...snap.data() };
 
-    if (wwUid) {
-      (async () => {
-        try {
-          const snap = await getDoc(doc(db, 'users', wwUid));
-          if (snap.exists()) {
-            const data = { id: wwUid, ...snap.data() };
-            setAuthUser({ uid: wwUid, displayName: wwNick || data.displayName, isWW: true });
-            setUserDoc(data);
-            if (data.equippedItems) lsSetEquipped(data.equippedItems);
-            startUserDocListener(wwUid);
-            // Aktif oyun odası kontrolü
-            const ssGameRoom = sessionStorage.getItem('ww_game_room') || sessionStorage.getItem('ww_game_join');
-            const fsGameRoom = data?.activeGameRoomId;
-            if (ssGameRoom || fsGameRoom) {
-              if (fsGameRoom && !sessionStorage.getItem('ww_game_room') && !sessionStorage.getItem('ww_game_join'))
-                sessionStorage.setItem('ww_game_room', fsGameRoom);
-              setView(VIEWS.GAME_ROOM);
-            } else {
-              // Design odası kontrolü
-              const ssRoom = sessionStorage.getItem('ww_room') || sessionStorage.getItem('ww_join_room');
-              const fsRoom = data?.activeRoomId;
-              if (ssRoom || fsRoom) {
-                if (fsRoom && !sessionStorage.getItem('ww_room') && !sessionStorage.getItem('ww_join_room'))
-                  sessionStorage.setItem('ww_room', fsRoom);
-                setView(VIEWS.ROOM);
-              } else {
-                setView(VIEWS.HOME);
-              }
-            }
-            fetchClientIP().then(ip => {
-              if (ip) setDoc(doc(db, 'users', wwUid), { lastLoginAt: serverTimestamp(), ipv4: ip }, { merge: true }).catch(() => {});
-            });
-          } else {
-            sessionStorage.removeItem('ww_uid');
-            sessionStorage.removeItem('ww_nick');
-          }
-        } catch {
-          sessionStorage.removeItem('ww_uid');
-          sessionStorage.removeItem('ww_nick');
-        }
-      })();
-      return;
+    setAuthUser({ uid: id, displayName: data.displayName, method, isWW: method === 'ww' });
+    setUserDoc(data);
+    setNeedsName(!data.displayName);
+    rememberName(data.displayName);
+    if (data.equippedItems) lsSetEquipped(data.equippedItems);
+    startUserDocListener(id);
+    touchLogin(id).catch(() => {});
+
+    // Aktif oyun odası kontrolü (design odalarından önce)
+    const ssGameRoom = sessionStorage.getItem('ww_game_room') || sessionStorage.getItem('ww_game_join');
+    const fsGameRoom = data.activeGameRoomId;
+    if (ssGameRoom || fsGameRoom) {
+      if (fsGameRoom && !ssGameRoom) sessionStorage.setItem('ww_game_room', fsGameRoom);
+      setView(VIEWS.GAME_ROOM);
+      return true;
     }
+    const ssRoom = sessionStorage.getItem('ww_room') || sessionStorage.getItem('ww_join_room');
+    const fsRoom = data.activeRoomId;
+    if (ssRoom || fsRoom) {
+      if (fsRoom && !ssRoom) sessionStorage.setItem('ww_room', fsRoom);
+      setView(VIEWS.ROOM);
+    } else {
+      setView(VIEWS.HOME);
+    }
+    return true;
+  }, [startUserDocListener]);
 
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        await createUserDoc(firebaseUser);
-        setAuthUser(firebaseUser);
-        const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
-        const data = snap.exists() ? { id: firebaseUser.uid, ...snap.data() } : null;
-        setUserDoc(data);
-        if (!data?.displayName) setNeedsName(true);
-        if (data?.equippedItems) lsSetEquipped(data.equippedItems);
-        startUserDocListener(firebaseUser.uid);
-        // Aktif oyun odası kontrolü (design odalarından önce)
-        const ssGameRoom = sessionStorage.getItem('ww_game_room') || sessionStorage.getItem('ww_game_join');
-        const fsGameRoom = data?.activeGameRoomId;
-        if (ssGameRoom || fsGameRoom) {
-          if (fsGameRoom && !sessionStorage.getItem('ww_game_room') && !sessionStorage.getItem('ww_game_join'))
-            sessionStorage.setItem('ww_game_room', fsGameRoom);
-          setView(VIEWS.GAME_ROOM);
-        } else {
-          const ssRoom = sessionStorage.getItem('ww_room') || sessionStorage.getItem('ww_join_room');
-          const fsRoom = data?.activeRoomId;
-          if (ssRoom || fsRoom) {
-            if (fsRoom && !sessionStorage.getItem('ww_room') && !sessionStorage.getItem('ww_join_room'))
-              sessionStorage.setItem('ww_room', fsRoom);
-            setView(VIEWS.ROOM);
-          } else {
-            setView(VIEWS.HOME);
-          }
+  // ── Auth state ──────────────────────────────────────────────
+  // Google kaydı admin/config'e (registrationEnabled) baktığı için config'ten sonra başlar
+  useEffect(() => {
+    if (!configLoaded) return;
+    let unsub = null;
+    let cancelled = false;
+
+    const listenGoogle = () => {
+      unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+        if (!firebaseUser) {
+          stopUserDocListener();
+          setAuthUser(null);
+          setUserDoc(null);
+          setNeedsName(false);
+          return;
         }
-      } else {
-        stopUserDocListener();
-        setAuthUser(null);
-        setUserDoc(null);
-        setNeedsName(false);
+        try {
+          const id = await openGoogleSession(firebaseUser, configRef.current);
+          await enterSession(id, 'google');
+        } catch (e) {
+          setLoginError(e.message);
+          await signOut(auth);
+        }
+      });
+    };
+
+    (async () => {
+      const session = getSession();
+      if (session) {
+        try {
+          if (await enterSession(session.id, session.method)) return;
+        } catch (e) {
+          console.error('oturum açılamadı:', e);
+        }
+        clearSession();
       }
-    });
-    return () => { unsub(); stopUserDocListener(); };
-  }, [startUserDocListener, stopUserDocListener]);
+      if (!cancelled) listenGoogle();
+    })();
+
+    return () => { cancelled = true; if (unsub) unsub(); stopUserDocListener(); };
+  }, [configLoaded, enterSession, stopUserDocListener]);
 
   // ── Çıkış ──────────────────────────────────────────────────
+  // Sayfa yenilenir: tüm dinleyiciler ve oturum durumu sıfırlanır
   const logout = async () => {
     stopUserDocListener();
-    if (authUser?.isWW) {
-      sessionStorage.removeItem('ww_uid');
-      sessionStorage.removeItem('ww_nick');
-    } else {
-      await signOut(auth);
-    }
-    setAuthUser(null);
-    setUserDoc(null);
-    setNeedsName(false);
-    setView(VIEWS.HOME);
+    clearSession();
+    ['ww_room', 'ww_join_room', 'ww_game_room', 'ww_game_join'].forEach(k => sessionStorage.removeItem(k));
+    try { await signOut(auth); } catch { /* Google oturumu yoksa sorun değil */ }
+    window.location.reload();
   };
 
   const refreshUserDoc = useCallback(async () => {
@@ -369,13 +346,20 @@ export default function App() {
     user: authUser, userDoc, logout, refreshUserDoc,
     setView, VIEWS, itemsVersion,
   };
-  const showNav = !!authUser && view !== VIEWS.LOGIN && view !== VIEWS.ADMIN && view !== VIEWS.ROOM && view !== VIEWS.GAME_ROOM;
+  // Oturum yoksa her zaman karşılama ekranı
+  if (!authUser) return (
+    <AuthContext.Provider value={ctx}>
+      <Login config={config} externalError={loginError} clearExternalError={() => setLoginError(null)} />
+    </AuthContext.Provider>
+  );
+
+  const showNav = view !== VIEWS.ADMIN && view !== VIEWS.ROOM && view !== VIEWS.GAME_ROOM;
 
   return (
     <AuthContext.Provider value={ctx}>
       {needsName && <UsernameModal onSave={saveUsername} />}
-      <div style={{ paddingBottom: showNav ? 60 : 0, minHeight:'100dvh', background:'#030712' }}>
-        {view === VIEWS.LOGIN     && <Login />}
+      <div className={showNav ? 'app-body has-nav' : 'app-body'} style={{ minHeight:'100dvh', background:'#030712' }}>
+        {view === VIEWS.HOME && userDoc && <LinkHint userDoc={userDoc} onOpen={() => setView(VIEWS.PROFILE)} />}
         {view === VIEWS.HOME      && <Home />}
         {view === VIEWS.PROFILE   && <Profile />}
         {view === VIEWS.SHOP      && <Shop />}

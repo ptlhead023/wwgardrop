@@ -55,25 +55,25 @@ export function NotificationBell() {
     return () => { cancelled = true; clearTimeout(t); if (unsub) unsub(); };
   }, [user]);
 
+  const [gameInvites, setGameInvites] = useState([]);
+
   useEffect(() => {
     if (!user) return;
-    let unsub = null; let cancelled = false;
+    const listen = (name, setter) => onSnapshot(
+      query(collection(db, name), where('invitedUid', '==', user.uid), where('accepted', '==', false)),
+      (snap) => setter(snap.docs.map(d => ({ id: d.id, ...d.data(), _isInvite: true, _col: name }))),
+      (err) => console.error(`${name} listener error:`, err),
+    );
+    let unsubs = []; let cancelled = false;
     const t = setTimeout(() => {
       if (cancelled) return;
-      const q = query(
-        collection(db, 'roomInvites'),
-        where('invitedUid', '==', user.uid),
-        where('accepted', '==', false)
-      );
-      unsub = onSnapshot(q, (snap) => {
-        setInvites(snap.docs.map(d => ({ id: d.id, ...d.data(), _isInvite: true })));
-      }, (err) => console.error('RoomInvites listener error:', err));
+      unsubs = [listen('roomInvites', setInvites), listen('gameRoomInvites', setGameInvites)];
     }, 0);
-    return () => { cancelled = true; clearTimeout(t); if (unsub) unsub(); };
+    return () => { cancelled = true; clearTimeout(t); unsubs.forEach(u => u()); };
   }, [user]);
 
-  const allItems = [...invites, ...notifs].sort((a, b) => getTs(b) - getTs(a));
-  const unread   = invites.length + notifs.filter(n => !n.read).length;
+  const allItems = [...invites, ...gameInvites, ...notifs].sort((a, b) => getTs(b) - getTs(a));
+  const unread   = invites.length + gameInvites.length + notifs.filter(n => !n.read).length;
 
   const markRead    = async (id) => { try { await updateDoc(doc(db, 'notifications', id), { read: true }); } catch {} };
   const markAllRead = async ()   => { await Promise.all(notifs.filter(x => !x.read).map(n => markRead(n.id))); };
@@ -98,24 +98,25 @@ export function NotificationBell() {
     if (actionBusy[inv.id]) return;
     setActionBusy(prev => ({ ...prev, [inv.id]: true }));
     try {
-      const snap = await getDoc(doc(db, 'rooms', inv.roomId));
+      const isGame = inv._col === 'gameRoomInvites';
+      const snap = await getDoc(doc(db, isGame ? 'game_rooms' : 'rooms', inv.roomId));
       if (!snap.exists() || !snap.data().isActive) {
-        await setDoc(doc(db, 'roomInvites', inv.id), { accepted: true }, { merge: true });
+        await setDoc(doc(db, inv._col, inv.id), { accepted: true }, { merge: true });
         setInviteError(prev => ({ ...prev, [inv.id]: 'Oda kopuk veya kapanmış 🔒' }));
         setActionBusy(prev => ({ ...prev, [inv.id]: false }));
         return;
       }
       const rd = snap.data();
       if (rd.participantId && rd.participantId !== user.uid) {
-        await setDoc(doc(db, 'roomInvites', inv.id), { accepted: true }, { merge: true });
+        await setDoc(doc(db, inv._col, inv.id), { accepted: true }, { merge: true });
         setInviteError(prev => ({ ...prev, [inv.id]: 'Oda dolu, katılamazsın 🔒' }));
         setActionBusy(prev => ({ ...prev, [inv.id]: false }));
         return;
       }
-      sessionStorage.setItem('ww_join_room', inv.roomId);
-      await setDoc(doc(db, 'roomInvites', inv.id), { accepted: true }, { merge: true });
+      sessionStorage.setItem(isGame ? 'ww_game_join' : 'ww_join_room', inv.roomId);
+      await setDoc(doc(db, inv._col, inv.id), { accepted: true }, { merge: true });
       setOpen(false);
-      setView(VIEWS.ROOM);
+      setView(isGame ? VIEWS.GAME_ROOM : VIEWS.ROOM);
     } catch (err) { console.error('Invite accept error:', err); }
     setActionBusy(prev => ({ ...prev, [inv.id]: false }));
   };
@@ -123,7 +124,7 @@ export function NotificationBell() {
   const handleInviteDecline = async (inv) => {
     if (actionBusy[inv.id]) return;
     setActionBusy(prev => ({ ...prev, [inv.id]: true }));
-    try { await deleteDoc(doc(db, 'roomInvites', inv.id)); } catch {}
+    try { await deleteDoc(doc(db, inv._col, inv.id)); } catch {}
     setActionBusy(prev => ({ ...prev, [inv.id]: false }));
   };
 
