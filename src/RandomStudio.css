@@ -109,3 +109,28 @@
 .rs-part-row{display:flex;align-items:center;gap:6px;font-size:12px;color:#e2e8f0}
 .rs-part-row img{width:34px;height:34px;object-fit:contain}
 .rs-part-row b{flex:1}
+
+/* v8: PC'de iki sütun, mobilde tam ekran */
+.rs-back .rs-sheet{max-width:1040px;height:90vh;max-height:90vh;background:radial-gradient(120% 60% at 0 0,rgba(124,58,237,.18),transparent),#15151e}
+.rs-back .rs-body{overflow-x:hidden;overscroll-behavior:contain}
+.rs-cols{display:flex;flex-direction:column;gap:12px}
+.rs-controls,.rs-results{min-width:0}
+.rs-controls{display:flex;flex-direction:column;gap:8px}
+.rs-theme{display:flex;gap:6px}
+.rs-theme input{flex:1;min-width:0;padding:11px 14px;border-radius:14px;border:1px solid rgba(167,139,250,.45);background:rgba(0,0,0,.3);color:#f1f5f9;font:inherit;font-size:16px}
+.rs-foot .rs-row .rs-btn{min-height:36px}
+@media (min-width:820px){
+ .rs-back{align-items:center}
+ .rs-back .rs-sheet{border-radius:20px;margin:0 16px}
+ .rs-cols{display:grid;grid-template-columns:340px minmax(0,1fr);align-items:start}
+ .rs-controls{position:sticky;top:0;max-height:calc(90vh - 150px);overflow-y:auto}
+ .rs-results .rs-four{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (max-width:819px){
+ .rs-back .rs-sheet{height:100vh;height:100dvh;max-height:100dvh;border-radius:0}
+ .rs-foot{padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+}
+
+.rs-match{display:block;font-size:10px;color:#a78bfa;margin:-2px 0 6px}
+.rs-memory{display:flex;flex-direction:column;gap:3px;font-size:11px;color:#94a3b8}
+.rs-memory progress{width:100%;height:4px;accent-color:#8b5cf6}

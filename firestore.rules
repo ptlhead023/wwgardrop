@@ -2,6 +2,14 @@ rules_version='2'
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Ortak renk hafızası (Kombin Stüdyosu)
+    match /colorIndex/{color} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && color in ['0','1','2','3','4','5','6','7','8','9','10','11']
+        && request.resource.data.keys().hasOnly(['v']);
+    }
+
     match /{document=**} {
       // This rule allows anyone with your database reference to view, edit,
       // and delete all data in your database. It is useful for getting
