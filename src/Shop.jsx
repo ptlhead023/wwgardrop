@@ -1,3 +1,4 @@
+import { userRef } from './userRef';
 import { useState } from 'react';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -31,7 +32,7 @@ export default function Shop() {
     if (coins < item.price) { showToast('Yetersiz altın', false); return; }
     setBusy(item.id);
     try {
-      const ref = doc(db, 'users', user.uid);
+      const ref = userRef(user.uid);
       const snap = await getDoc(ref);
       if (!snap.exists()) throw new Error('Kullanıcı bulunamadı');
       const d = snap.data();

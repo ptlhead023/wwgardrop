@@ -1,3 +1,4 @@
+import { userRef } from './userRef';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { doc, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -55,7 +56,7 @@ export function useFavorites(user) {
 
   useEffect(() => {
     if (!user) return;
-    getDoc(doc(db, 'users', user.uid)).then(snap => {
+    getDoc(userRef(user.uid)).then(snap => {
       if (snap.exists()) {
         setFavorites(snap.data().favorites || {});
         const raw = snap.data().favoriteSlots;
@@ -80,7 +81,7 @@ export function useFavorites(user) {
     }
     const updatedFavs = { ...favorites, [itemType]: next };
     setFavorites(updatedFavs);
-    try { await updateDoc(doc(db, 'users', user.uid), { favorites: updatedFavs }); } catch {}
+    try { await updateDoc(userRef(user.uid), { favorites: updatedFavs }); } catch {}
     return true;
   };
 
@@ -878,7 +879,7 @@ export default function Wardrobe({ onEquippedChange, initialEquipped, userDoc, c
   const saveToFS = async (newWardrobes, newSlots) => {
     if (!user) return;
     try {
-      await updateDoc(doc(db, 'users', user.uid), {
+      await updateDoc(userRef(user.uid), {
         wardrobes:     newWardrobes ?? wardrobesRef.current,
         wardrobeSlots: newSlots     ?? wardrobeSlots,
       });
@@ -950,7 +951,7 @@ export default function Wardrobe({ onEquippedChange, initialEquipped, userDoc, c
     if (userCoins < SLOT_EXPAND_COST) { showToast(`Yetersiz altın (${SLOT_EXPAND_COST} 🪙 gerekli)`, false); return; }
     setBusy(true);
     try {
-      await updateDoc(doc(db, 'users', user.uid), {
+      await updateDoc(userRef(user.uid), {
         wardrobeSlots: wardrobeSlots + 1,
         coins:         userCoins - SLOT_EXPAND_COST,
       });

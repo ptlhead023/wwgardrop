@@ -1,3 +1,4 @@
+import { userRef } from './userRef';
 import { useState, useEffect, useRef } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, provider, db } from './firebase';
@@ -339,7 +340,8 @@ function WWPanel({ registrationEnabled }) {
     try {
       const usersRef = collection(db, 'users');
       const q = query(usersRef, where('ww.nick', '==', n.toLowerCase()));
-      const snap = await getDocs(q);
+      let snap = await getDocs(q);
+      if (snap.empty) snap = await getDocs(query(collection(db, 'guests'), where('ww.nick', '==', n.toLowerCase())));
 
       if (snap.empty) {
         setError('Bu nick ile kayıtlı bir hesap bulunamadı.');
@@ -371,7 +373,7 @@ function WWPanel({ registrationEnabled }) {
         updateData['ww.username'] = n;
       }
 
-      await setDoc(doc(db, 'users', userDocSnap.id), updateData, { merge: true });
+      await setDoc(userRef(userDocSnap.id), updateData, { merge: true });
 
       success = true;
       setInfo('✅ Giriş başarılı! Yönlendiriliyorsunuz...');
@@ -396,7 +398,8 @@ function WWPanel({ registrationEnabled }) {
     try {
       const usersRef = collection(db, 'users');
       const q = query(usersRef, where('ww.nick', '==', n.toLowerCase()));
-      const snap = await getDocs(q);
+      let snap = await getDocs(q);
+      if (snap.empty) snap = await getDocs(query(collection(db, 'guests'), where('ww.nick', '==', n.toLowerCase())));
 
       if (!snap.empty) {
         setError('Bu nick zaten kayıtlı. Lütfen giriş yapın.');
@@ -450,8 +453,8 @@ function WWPanel({ registrationEnabled }) {
 
       let uid = `ww_${nick.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
       // Aynı id'de başka bir hesap varsa üzerine yazma
-      if ((await getDoc(doc(db, 'users', uid))).exists()) uid = `${uid}_${Date.now().toString(36)}`;
-      const ref = doc(db, 'users', uid);
+      if ((await getDoc(userRef(uid))).exists()) uid = `${uid}_${Date.now().toString(36)}`;
+      const ref = userRef(uid);
 
       // Gül parası: gönderilen güller = 1 gül → 1 coin
       const sentRoses = player.rosesPrivate ? 0 : Math.max(0, player.sentRoses);

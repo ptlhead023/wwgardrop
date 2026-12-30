@@ -1,3 +1,4 @@
+import { userRef } from './userRef';
 // Favori kombinler + Setlerim (users/{uid}.favCombos, itemSets, setSlots)
 import { useEffect, useState } from 'react';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
@@ -19,7 +20,7 @@ export function useCombos(user) {
 
   useEffect(() => {
     if (!user) return;
-    return onSnapshot(doc(db, 'users', user.uid), (s) => {
+    return onSnapshot(userRef(user.uid), (s) => {
       const d = s.data() || {};
       setData({ favs: d.favCombos || [], sets: d.itemSets || [], slots: Math.min(MAX_SET_SLOTS, d.setSlots || FREE_SET_SLOTS) });
     }, () => setMsg('Setler okunamadı'));
@@ -27,7 +28,7 @@ export function useCombos(user) {
 
   const write = async (patch, ok = '') => {
     if (!user) return false;
-    try { await updateDoc(doc(db, 'users', user.uid), patch); setMsg(ok); return true; }
+    try { await updateDoc(userRef(user.uid), patch); setMsg(ok); return true; }
     catch { setMsg('Kaydedilemedi'); return false; }
   };
 

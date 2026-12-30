@@ -1,3 +1,4 @@
+import { userRef } from './userRef';
 import { useState, useEffect, useRef } from 'react';
 import {
   collection, query, where, getDocs, doc, getDoc,
@@ -40,7 +41,7 @@ export async function sendFriendRequest(fromUser, fromDoc, toUserId) {
   const existSnap = await getDocs(existQ);
   if (!existSnap.empty) return { error: 'Zaten istek gönderildi.' };
 
-  const toDocSnap = await getDoc(doc(db, 'users', toUserId));
+  const toDocSnap = await getDoc(userRef(toUserId));
   if (!toDocSnap.exists()) return { error: 'Kullanıcı bulunamadı.' };
   const toData = toDocSnap.data();
   const toSlots = toData.friendSlots || 3;
@@ -71,8 +72,8 @@ export async function sendFriendRequest(fromUser, fromDoc, toUserId) {
 export async function acceptFriendRequest(requestId, requestData, myUid) {
   const reqRef = doc(db, 'friendRequests', requestId);
   await updateDoc(reqRef, { status: 'accepted' });
-  await updateDoc(doc(db, 'users', myUid), { friends: arrayUnion(requestData.from) });
-  await updateDoc(doc(db, 'users', requestData.from), { friends: arrayUnion(myUid) });
+  await updateDoc(userRef(myUid), { friends: arrayUnion(requestData.from) });
+  await updateDoc(userRef(requestData.from), { friends: arrayUnion(myUid) });
   await addDoc(collection(db, 'notifications'), {
     userId: requestData.from,
     type: 'friend_request_accepted',
@@ -89,8 +90,8 @@ export async function declineFriendRequest(requestId) {
 }
 
 export async function removeFriend(myUid, friendUid) {
-  await updateDoc(doc(db, 'users', myUid), { friends: arrayRemove(friendUid) });
-  await updateDoc(doc(db, 'users', friendUid), { friends: arrayRemove(myUid) });
+  await updateDoc(userRef(myUid), { friends: arrayRemove(friendUid) });
+  await updateDoc(userRef(friendUid), { friends: arrayRemove(myUid) });
 }
 
 // ─── Debounce ────────────────────────────────────────────────────────────────
@@ -170,7 +171,7 @@ function FriendItem({ friendUid, myUid, onRemove }) {
 
   useEffect(() => {
     return guardedSnapshot(
-      () => doc(db, 'users', friendUid),
+      () => userRef(friendUid),
       snap => { if (snap.exists()) setFriendDoc({ id: snap.id, ...snap.data() }); },
     );
   }, [friendUid]);
@@ -226,7 +227,7 @@ export default function Friends() {
   useEffect(() => {
     if (!user) return;
     return guardedSnapshot(
-      () => doc(db, 'users', user.uid),
+      () => userRef(user.uid),
       snap => { if (snap.exists()) setLiveDoc({ id: snap.id, ...snap.data() }); },
     );
   }, [user]);

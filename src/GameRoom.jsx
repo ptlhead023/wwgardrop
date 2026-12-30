@@ -1,3 +1,4 @@
+import { userRef } from './userRef';
 /**
  * GameRoom.jsx
  * Bahis sistemi:
@@ -116,7 +117,7 @@ function timeAgo(ts) {
 
 /** Kullanıcının hâlâ açık olan oyun odası (kapanmış eski kayıtlar sayılmaz) */
 async function findActiveGameRoom(uid) {
-  const id = (await getDoc(doc(db, 'users', uid))).data()?.activeGameRoomId;
+  const id = (await getDoc(userRef(uid))).data()?.activeGameRoomId;
   if (!id) return null;
   const room = await getDoc(doc(db, 'game_rooms', id));
   return room.exists() && room.data().isActive ? id : null;
@@ -302,7 +303,7 @@ export function CreateGameRoomModal({ onClose, onCreated, coins, userDoc, user }
         lastActivity: serverTimestamp(),
       });
 
-      await updateDoc(doc(db, 'users', user.uid), { activeGameRoomId: roomRef.id });
+      await updateDoc(userRef(user.uid), { activeGameRoomId: roomRef.id });
       onCreated(roomRef.id);
     } catch (e) { setErr(e.message); }
     finally { setBusy(false); }
@@ -527,11 +528,11 @@ function RoomAdminTab({ roomId, roomData, myUid, myName, onClose }) {
 
   useEffect(() => {
     if (!myUid) return;
-    const unsub = onSnapshot(doc(db, 'users', myUid), snap => {
+    const unsub = onSnapshot(userRef(myUid), snap => {
       if (!snap.exists()) return;
       const ids = snap.data().friends || [];
       if (!ids.length) { setFriends([]); return; }
-      Promise.all(ids.map(id => getDoc(doc(db, 'users', id)).then(s => s.exists() ? { uid: id, name: s.data().displayName || `user#${id.slice(-4)}` } : null)))
+      Promise.all(ids.map(id => getDoc(userRef(id)).then(s => s.exists() ? { uid: id, name: s.data().displayName || `user#${id.slice(-4)}` } : null)))
         .then(res => setFriends(res.filter(Boolean)));
     }, () => { });
     return unsub;
@@ -655,7 +656,7 @@ export default function GameRoom() {
       () => doc(db, 'game_rooms', activeRoomId),
       async snap => {
         if (!snap.exists() || !snap.data().isActive) {
-          if (user?.uid) updateDoc(doc(db, 'users', user.uid), { activeGameRoomId: null }).catch(() => { });
+          if (user?.uid) updateDoc(userRef(user.uid), { activeGameRoomId: null }).catch(() => { });
           sessionStorage.removeItem('ww_game_room');
           sessionStorage.removeItem('ww_game_join');
           roomConfirmedRef.current = false;
@@ -671,7 +672,7 @@ export default function GameRoom() {
           return;
         }
         if (joiningRef.current || !roomConfirmedRef.current) { setRoomData(rd); return; }
-        if (user?.uid) updateDoc(doc(db, 'users', user.uid), { activeGameRoomId: null }).catch(() => { });
+        if (user?.uid) updateDoc(userRef(user.uid), { activeGameRoomId: null }).catch(() => { });
         sessionStorage.removeItem('ww_game_room');
         sessionStorage.removeItem('ww_game_join');
         setActiveRoomId(null); setRoomData(null);
@@ -736,10 +737,10 @@ export default function GameRoom() {
     if (room.ownerId === user.uid || room.participantId === user.uid) {
       sessionStorage.setItem('ww_game_room', room.id);
       setActiveRoomId(room.id);
-      try { await updateDoc(doc(db, 'users', user.uid), { activeGameRoomId: room.id }); } catch { }
+      try { await updateDoc(userRef(user.uid), { activeGameRoomId: room.id }); } catch { }
       return;
     }
-    const existingSnap = await getDoc(doc(db, 'users', user.uid)).catch(() => null);
+    const existingSnap = await getDoc(userRef(user.uid)).catch(() => null);
     const existingId = await findActiveGameRoom(user.uid).catch(() => existingSnap?.data()?.activeGameRoomId);
     if (existingId && existingId !== room.id) {
       showToast('Önce mevcut oyun odandan çıkmalısın!', false);
@@ -772,8 +773,8 @@ export default function GameRoom() {
     try {
       const displayName = userDoc?.displayName || `user#${user.uid.slice(-4)}`;
       const roomRef = doc(db, 'game_rooms', room.id);
-      const ownerRef = doc(db, 'users', room.ownerId);
-      const meRef = doc(db, 'users', user.uid);
+      const ownerRef = userRef(room.ownerId);
+      const meRef = userRef(user.uid);
 
       // Bahis kesintisi, koltuk ve aktif oda kaydı tek işlemde
       await runTransaction(db, async tx => {
@@ -949,8 +950,8 @@ export default function GameRoom() {
           : restartTicTacToe(room.gameState);
 
         if (bet > 0) {
-          const ownerRef = doc(db, 'users', room.ownerId);
-          const partRef = doc(db, 'users', room.participantId);
+          const ownerRef = userRef(room.ownerId);
+          const partRef = userRef(room.participantId);
           const oCoins = (await tx.get(ownerRef)).data()?.coins ?? 0;
           const pCoins = (await tx.get(partRef)).data()?.coins ?? 0;
           if (oCoins < bet || pCoins < bet) throw new Error('INSUFFICIENT');
@@ -1009,7 +1010,7 @@ export default function GameRoom() {
       const snap = await getDoc(doc(db, 'game_rooms', activeRoomId));
       if (!snap.exists()) {
         sessionStorage.removeItem('ww_game_room');
-        await updateDoc(doc(db, 'users', user.uid), { activeGameRoomId: null }).catch(() => { });
+        await updateDoc(userRef(user.uid), { activeGameRoomId: null }).catch(() => { });
         setActiveRoomId(null); setView(VIEWS.HOME); return;
       }
       const d = snap.data();
@@ -1019,7 +1020,7 @@ export default function GameRoom() {
         // Oyun bitmemişse katılımcı kazanır (bahis varsa dağıtılır)
         await settleGameBet(activeRoomId, 'X', { close: true });
         if (d.participantId) {
-          await updateDoc(doc(db, 'users', d.participantId), { activeGameRoomId: null }).catch(() => { });
+          await updateDoc(userRef(d.participantId), { activeGameRoomId: null }).catch(() => { });
           await addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı kapattı.`, createdAt: serverTimestamp() }).catch(() => {});
         }
       } else if (d.participantId === user.uid) {
@@ -1029,11 +1030,11 @@ export default function GameRoom() {
         await addDoc(collection(db, 'game_rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı terk etti. Oda kapatıldı.`, createdAt: serverTimestamp() }).catch(() => {});
         // Owner'ın activeGameRoomId'sini de temizle
         if (d.ownerId) {
-          await updateDoc(doc(db, 'users', d.ownerId), { activeGameRoomId: null }).catch(() => {});
+          await updateDoc(userRef(d.ownerId), { activeGameRoomId: null }).catch(() => {});
         }
       }
       await setDoc(doc(db, 'game_rooms', activeRoomId, 'presence', user.uid), { online: false, lastSeen: serverTimestamp() }, { merge: true });
-      await updateDoc(doc(db, 'users', user.uid), { activeGameRoomId: null }).catch(() => { });
+      await updateDoc(userRef(user.uid), { activeGameRoomId: null }).catch(() => { });
     } catch { showToast('Odadan çıkılamadı, tekrar dene', false); return; }
     sessionStorage.removeItem('ww_game_room');
     sessionStorage.removeItem('ww_game_join');

@@ -1,3 +1,4 @@
+import { userRef } from './userRef';
 /**
  * Hesap ve oturum mantığı.
  *
@@ -82,7 +83,7 @@ export async function getClientInfo() {
 export async function touchLogin(id) {
   const { ipv4, ipv6, device } = await getClientInfo();
   const ips = [ipv4, ipv6].filter(Boolean);
-  await setDoc(doc(db, 'users', id), {
+  await setDoc(userRef(id), {
     lastLoginAt: serverTimestamp(), device,
     ...(ipv4 && { ipv4 }),
     ...(ipv6 && { ipv6 }),
@@ -112,8 +113,11 @@ export function newUserData(extra) {
 
 // ── Google ────────────────────────────────────────────────────
 async function findByGoogleUid(uid) {
-  const snap = await getDocs(query(collection(db, 'users'), where('googleUid', '==', uid), limit(1)));
-  return snap.empty ? null : snap.docs[0].id;
+  for (const name of ['users', 'guests']) {
+    const snap = await getDocs(query(collection(db, name), where('googleUid', '==', uid), limit(1)));
+    if (!snap.empty) return snap.docs[0].id;
+  }
+  return null;
 }
 
 /** Google kullanıcısının hangi hesaba ait olduğunu bulur, yoksa oluşturur. */
@@ -121,7 +125,7 @@ export async function openGoogleSession(fbUser, cfg) {
   const linkedId = await findByGoogleUid(fbUser.uid);
   if (linkedId) return linkedId;
 
-  const ref = doc(db, 'users', fbUser.uid);
+  const ref = userRef(fbUser.uid);
   if (!(await getDoc(ref)).exists()) {
     if (cfg?.registrationEnabled === false) throw new Error('Yeni kayıtlar şu an kapalı.');
     await setDoc(ref, newUserData({ authType: 'google', googleEmail: fbUser.email || null }));
@@ -143,13 +147,13 @@ export async function linkGoogle(userId) {
 
     const otherLinked = await findByGoogleUid(g.uid);
     if (otherLinked && otherLinked !== userId) throw new Error('Bu Google hesabı başka bir profile bağlı.');
-    if (g.uid !== userId && (await getDoc(doc(db, 'users', g.uid))).exists()) {
+    if (g.uid !== userId && (await getDoc(userRef(g.uid))).exists()) {
       throw new Error('Bu Google hesabının zaten ayrı bir profili var. O profile Google ile girip WW hesabını oradan bağlayabilirsin.');
     }
 
-    const snap = await getDoc(doc(db, 'users', userId));
+    const snap = await getDoc(userRef(userId));
     const wasGuest = snap.data()?.authType === 'guest';
-    await updateDoc(doc(db, 'users', userId), {
+    await updateDoc(userRef(userId), {
       googleUid: g.uid,
       googleEmail: g.email || null,
       ...(wasGuest && { authType: 'google', convertedFromGuest: true }),
@@ -161,7 +165,7 @@ export async function linkGoogle(userId) {
 }
 
 export async function unlinkGoogle(userId) {
-  await updateDoc(doc(db, 'users', userId), { googleUid: deleteField(), googleEmail: null });
+  await updateDoc(userRef(userId), { googleUid: deleteField(), googleEmail: null });
 }
 
 // ── Misafir ───────────────────────────────────────────────────
@@ -175,7 +179,7 @@ export async function loginAsGuest(name, cfg) {
   let id = read(GUEST_ID_KEY);
   let existing = null;
   if (id) {
-    const snap = await getDoc(doc(db, 'users', id));
+    const snap = await getDoc(userRef(id));
     // Sonradan Google/WW bağlanmış kayıt artık misafir değildir
     if (snap.exists() && snap.data().authType === 'guest') existing = snap.data();
     else id = null;
@@ -184,13 +188,13 @@ export async function loginAsGuest(name, cfg) {
   if (!existing) {
     if (cfg?.registrationEnabled === false) throw new Error('Yeni kayıtlar şu an kapalı.');
     id = `guest_${randomId()}`;
-    await setDoc(doc(db, 'users', id), newUserData({
+    await setDoc(userRef(id), newUserData({
       displayName: name, authType: 'guest', regions: [GUEST_REGION],
       guestNames: [name], guestLoginCount: 1,
     }));
     write(GUEST_ID_KEY, id);
   } else {
-    await updateDoc(doc(db, 'users', id), {
+    await updateDoc(userRef(id), {
       displayName: name,
       guestNames: arrayUnion(name),
       guestLoginCount: increment(1),

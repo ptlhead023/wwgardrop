@@ -1,26 +1,78 @@
-rules_version='2'
-
+rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Ortak renk hafızası (Kombin Stüdyosu)
-    match /colorIndex/{color} {
-      allow read: if true;
-      allow write: if request.auth != null
-        && color in ['0','1','2','3','4','5','6','7','8','9','10','11']
-        && request.resource.data.keys().hasOnly(['v']);
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function changes(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
     }
 
     match /{document=**} {
-      // This rule allows anyone with your database reference to view, edit,
-      // and delete all data in your database. It is useful for getting
-      // started, but it is configured to expire after 30 days because it
-      // leaves your app open to attackers. At that time, all client
-      // requests to your database will be denied.
-      //
-      // Make sure to write security rules for your app before that time, or
-      // else all client requests to your database will be denied until you
-      // update your rules.
-      allow read, write: if request.time < timestamp.date(2026, 5, 10);
+      allow read, write: if isAdmin();
     }
+
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /admin/config {
+      allow get: if true;
+    }
+
+    match /catalog/{id} {
+      allow read: if true;
+    }
+
+    match /users/{userId} {
+      allow read: if true;
+      allow create: if request.resource.data.get('isAdmin', false) == false
+        && request.resource.data.get('isBanned', false) == false;
+      allow update: if !changes(['isAdmin', 'isBanned', 'regions'])
+        && (resource.data.get('isAdmin', false) == false || !changes(['googleUid', 'googleEmail', 'ww', 'authType']));
+      allow delete: if resource.data.get('isAdmin', false) == false
+        && resource.data.get('isBanned', false) == false
+        && (resource.data.get('authType', '') != 'google' || (request.auth != null && request.auth.uid == userId));
+    }
+
+    match /guests/{userId} {
+      allow read: if true;
+      allow create: if request.resource.data.get('isAdmin', false) == false
+        && request.resource.data.get('isBanned', false) == false;
+      allow update: if !changes(['isAdmin', 'isBanned', 'regions'])
+        && (resource.data.get('isAdmin', false) == false || !changes(['googleUid', 'googleEmail', 'ww', 'authType']));
+      allow delete: if resource.data.get('isAdmin', false) == false
+        && resource.data.get('isBanned', false) == false
+        && (resource.data.get('authType', '') != 'google' || (request.auth != null && request.auth.uid == userId));
+    }
+
+    match /colorIndex/{color} {
+      allow read: if true;
+      allow write: if color in ['0','1','2','3','4','5','6','7','8','9','10','11']
+        && request.auth != null
+        && request.resource.data.keys().hasOnly(['v']);
+    }
+
+    match /rooms/{roomId} {
+      allow read, write: if true;
+      match /{sub}/{docId} {
+        allow read, write: if sub in ['messages', 'presence', 'equipped'];
+      }
+    }
+
+    match /game_rooms/{roomId} {
+      allow read, write: if true;
+      match /{sub}/{docId} {
+        allow read, write: if sub in ['messages', 'presence'];
+      }
+    }
+
+    match /friendRequests/{id} { allow read, write: if true; }
+    match /notifications/{id} { allow read, write: if true; }
+    match /roomInvites/{id} { allow read, write: if true; }
+    match /gameRoomInvites/{id} { allow read, write: if true; }
+    match /itemStats/{id} { allow read, write: if true; }
   }
 }

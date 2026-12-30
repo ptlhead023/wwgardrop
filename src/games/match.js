@@ -1,3 +1,4 @@
+import { userRef } from '../userRef';
 /**
  * Oyun sonu ve bahis işlemleri. Hepsi transaction ile çalışır: iki cihaz aynı
  * anda tetiklese bile sonuç bir kez yazılır, bahis bir kez dağıtılır.
@@ -45,8 +46,8 @@ export async function settleGameBet(roomId, quitterRole = null, { close = false 
     const winner = finished || (quitterRole === 'X' ? 'O' : quitterRole === 'O' ? 'X' : null);
     if (!winner) return shut();
 
-    const ownerRef = doc(db, 'users', room.ownerId);
-    const partRef = doc(db, 'users', room.participantId);
+    const ownerRef = userRef(room.ownerId);
+    const partRef = userRef(room.participantId);
     const ownerSnap = await tx.get(ownerRef);
     const partSnap = await tx.get(partRef);
 
