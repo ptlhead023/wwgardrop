@@ -1,4 +1,5 @@
 import useMedia from './useMedia';
+import { publishCatalog, publishSets } from './catalog';
 import { useState, useEffect, useCallback } from 'react';
 import {
   collection, query, orderBy, limit, getDocs,
@@ -8,7 +9,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { useAuth } from './App';
-import { wwFetch, cleanApiKey, cleanBaseUrl, DEFAULT_WW_API_BASE, DEFAULT_WW_API_KEY } from './wwApi';
+import { wwFetch, cleanApiKey, cleanBaseUrl, DEFAULT_WW_API_BASE } from './wwApi';
 
 function timeAgo(ts) {
   if (!ts) return '—';
@@ -206,7 +207,7 @@ function UserDetail({ selected, onRefresh, onToast }) {
   });
 
   // Bölge yönetimi
-  const REGIONS = [1, 2, 3];
+  const REGIONS = Array.from({ length: 10 }, (_, i) => i + 1);
   const userRegions = selected.regions ?? [1];
   const toggleRegion = run(async (r) => {
     let next;
@@ -215,7 +216,7 @@ function UserDetail({ selected, onRefresh, onToast }) {
       if (userRegions.length <= 1) { onToast('En az 1 bölge olmalı', false); return; }
       next = userRegions.filter(x => x !== r);
     } else {
-      next = [...userRegions, r].sort();
+      next = [...userRegions, r].sort((a, b) => a - b);
     }
     await updateDoc(doc(db,'users',selected.id), { regions: next });
     onToast(`Bölge güncellendi: ${next.map(x => 'B'+x).join(', ')}`); onRefresh();
@@ -1120,13 +1121,49 @@ function SettingsTab() {
         <Toggle label="Google ile Giriş" value={cfg.googleAuthEnabled!==false} onChange={v=>save({googleAuthEnabled:v})} />
         <Toggle label="Wolvesville ile Giriş" value={cfg.wwAuthEnabled!==false} onChange={v=>save({wwAuthEnabled:v})} />
         <Toggle label="Misafir Girişi" desc="Sadece isimle giriş; misafirler Bölge 2'ye atanır" value={cfg.guestAuthEnabled!==false} onChange={v=>save({guestAuthEnabled:v})} />
+        <button style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, border: '1px solid #ef4444', background: 'transparent', color: '#f87171', cursor: 'pointer' }} onClick={async () => {
+          try {
+            const { docs } = await getDocs(query(collection(db, 'users'), where('authType', '==', 'guest')));
+            if (!docs.length || !window.confirm(`${docs.length} misafir hesabı silinsin mi?`)) return;
+            for (let i = 0; i < docs.length; i += 400) {
+              const batch = writeBatch(db);
+              docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+              await batch.commit();
+            }
+            window.alert(`${docs.length} misafir silindi`);
+          } catch (e) { window.alert(e.message); }
+        }}>Tüm misafir hesapları sil</button>
       </SectionBox>
 
       <SectionBox title="Cache Yönetimi" color="#a78bfa">
         <p style={{ fontSize:12, color:'#64748b', marginBottom:6 }}>
           Mevcut versiyon: <code style={{color:'#a78bfa', fontSize:11}}>{cfg.itemsVersion||'Yok'}</code>
         </p>
-        <p style={{ fontSize:11, color:'#475569', marginBottom:10, lineHeight:1.6 }}>WW API'de yeni itemler çıktığında tüm kullanıcıların cache'ini yenilemek için güncelle.</p>
+        <p style={{ fontSize:11, color:'#475569', marginBottom:10, lineHeight:1.6 }}>Item ve set dosyalarını buradan yükle. API anahtarı gerekmez.</p>
+        <label style={{ display: 'block', margin: '8px 0', color: '#a78bfa', fontSize: 13 }}>
+          Item JSON yükle{' '}
+          <input type="file" accept=".json,application/json" onChange={async (e) => {
+            const input = e.target;
+            const file = input.files[0];
+            if (!file) return;
+            try {
+              const r = await publishCatalog(file);
+              window.alert(`${r.count} item yayınlandı (${Math.round(r.size / 1024)} KB)\nSürüm: ${r.version}`);
+            } catch (err) { window.alert(err.message); }
+            input.value = '';
+          }} />
+        </label>
+        <label style={{ display: 'block', margin: '8px 0', color: '#a78bfa', fontSize: 13 }}>
+          Set JSON yükle{' '}
+          <input type="file" accept=".json,.txt,application/json" onChange={async (e) => {
+            const input = e.target;
+            const file = input.files[0];
+            if (!file) return;
+            try { window.alert(`${await publishSets(file)} set yayınlandı`); }
+            catch (err) { window.alert(err.message); }
+            input.value = '';
+          }} />
+        </label>
         <button onClick={()=>save({itemsVersion:`v${Date.now()}`})} disabled={busy}
           style={{ padding:'9px 18px', borderRadius:9, border:'none', background:'rgba(124,58,237,0.15)', color:'#a78bfa', fontSize:12, fontWeight:700, cursor:'pointer' }}>
           {busy?<Spinner size={13}/>:'🔄 Cache Versiyonunu Güncelle'}
@@ -1249,7 +1286,7 @@ function WwApiTab() {
     }).catch(e => { setSaved({}); setResult({ ok:false, msg:'Ayar okunamadı: '+e.message }); });
   }, []);
 
-  const values = () => ({ key: cleanApiKey(apiKey) || DEFAULT_WW_API_KEY, base: cleanBaseUrl(base) || DEFAULT_WW_API_BASE });
+  const values = () => ({ key: cleanApiKey(apiKey), base: cleanBaseUrl(base) || DEFAULT_WW_API_BASE });
   const validBase = !cleanBaseUrl(base) || /^https:\/\/[^\s/]+/.test(cleanBaseUrl(base));
 
   const test = async () => {
@@ -1285,10 +1322,10 @@ function WwApiTab() {
     <div style={{ maxWidth:520, padding:20, display:'flex', flexDirection:'column', gap:14 }}>
       <SectionBox title="Wolvesville API" color="#34d399">
         <p style={{ fontSize:12, color:'#64748b', margin:'0 0 12px' }}>
-          Kullanılan: <strong style={{ color:'#e2e8f0' }}>{saved.wwApiKey ? 'Özel anahtar' : 'Varsayılan anahtar'}</strong>
+          Kullanılan: <strong style={{ color:'#e2e8f0' }}>{saved.wwApiKey ? 'Kayıtlı anahtar' : 'Anahtar yok'}</strong>
           {saved.wwApiUpdatedAt && <> · güncellendi {formatDate(saved.wwApiUpdatedAt)}</>}
         </p>
-        <p style={{ fontSize:11, color:'#94a3b8', margin:'0 0 5px' }}>API anahtarı (boş = varsayılan)</p>
+        <p style={{ fontSize:11, color:'#94a3b8', margin:'0 0 5px' }}>API anahtarı (boşsa WW özellikleri kapalı)</p>
         <div style={{ display:'flex', gap:6, marginBottom:12 }}>
           <input type={show?'text':'password'} value={apiKey} onChange={e=>{setApiKey(e.target.value);setResult(null);}} placeholder="Yeni bot anahtarı" autoComplete="off" spellCheck={false} style={field} />
           <button onClick={()=>setShow(s=>!s)} style={{ ...button, flex:'0 0 44px', background:'rgba(255,255,255,0.06)' }}>{show?'🙈':'👁'}</button>
@@ -1300,8 +1337,8 @@ function WwApiTab() {
           <button onClick={test} disabled={!!busy||!validBase} style={{ ...button, background:'rgba(96,165,250,0.12)', color:'#60a5fa' }}>{busy==='test'?<Spinner size={13}/>:'🧪 Test Et'}</button>
           <button onClick={()=>write(cleanApiKey(apiKey), cleanBaseUrl(base), 'Kaydedildi ✓ Açık olan tüm cihazlar yeni ayarı kullanıyor.')} disabled={!!busy||!validBase} style={{ ...button, background:'#7c3aed', color:'#fff' }}>{busy==='save'?<Spinner size={13}/>:'Kaydet'}</button>
         </div>
-        <button onClick={()=>window.confirm('Varsayılan WW API ayarına dönülsün mü?') && write('', '', 'Varsayılana dönüldü ✓')} disabled={!!busy}
-          style={{ marginTop:8, background:'none', border:'none', color:'#64748b', fontSize:11, cursor:'pointer', padding:0 }}>↺ Varsayılana dön</button>
+        <button onClick={()=>window.confirm('Kayıtlı API anahtarı silinsin mi?') && write('', '', 'Anahtar silindi ✓')} disabled={!!busy}
+          style={{ marginTop:8, background:'none', border:'none', color:'#64748b', fontSize:11, cursor:'pointer', padding:0 }}>🗑 Anahtarı sil</button>
         {result && <p style={{ fontSize:12, margin:'10px 0 0', color:result.ok?'#4ade80':'#f87171' }}>{result.msg}</p>}
       </SectionBox>
       <p style={{ fontSize:11, color:'#475569', lineHeight:1.6 }}>

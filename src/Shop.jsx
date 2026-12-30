@@ -4,8 +4,9 @@ import { db } from './firebase';
 import { useAuth } from './App';
 
 const SHOP_ITEMS = [
+  { id: 'set_slot', label: 'Set Slotu', desc: 'Kendi item setlerin için 1 ekstra slot (en fazla 100)', price: 25, max: 100, field: 'setSlots', defaultVal: 5 },
   { id: 'wardrobe_slot', label: 'Gardrob Slotu', desc: 'Ekstra 1 gardrob slotu açar', price: 200, max: 25, field: 'wardrobeSlots', defaultVal: 2 },
-  { id: 'favorite_slot', label: 'Favori Slotu', desc: 'Her kategoride 1 ekstra favori slotu açar', price: 250, max: 25, field: 'favoriteSlots', defaultVal: 5 },
+  { id: 'favorite_slot', label: 'Favori Slotu', desc: 'Her kategoride 1 ekstra favori slotu açar', price: 250, max: 200, field: 'favoriteSlots', defaultVal: 5 },
   { id: 'friend_slot', label: 'Arkadaşlık Slotu', desc: 'Ekstra 1 arkadaş slotu açar', price: 500, max: 25, field: 'friendSlots', defaultVal: 3 },
 ];
 

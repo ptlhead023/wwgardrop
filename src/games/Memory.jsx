@@ -1,6 +1,6 @@
 /**
  * games/Memory.jsx
- * 5×5 grid hafıza oyunu (25 kart = 12 çift + 1 joker yok → 12 çift = 24 kart, 1 boş kart "joker" olarak ortada)
+ * 4×4 grid hafıza oyunu (25 kart = 12 çift + 1 joker yok → 12 çift = 24 kart, 1 boş kart "joker" olarak ortada)
  * Aslında 25 kart: 12 çift (24) + 1 tek "yıldız" kart — tek kartı açan direkt 1 puan alır.
  *
  * Kurallar:
@@ -18,7 +18,7 @@ import { useMemo } from 'react';
 import AvatarRender from '../AvatarRender';
 
 /* ── Kart sembolleri ──────────────────────────────────── */
-const SYMBOLS = ['🐺','🦊','🐻','🦁','🐯','🐸','🦋','🐙','🦄','🐲','🌙','⭐'];
+const SYMBOLS = ['🍓','🚀','🎸','🐼','💎','🍕','⚽','🌵'];
 // 12 çift → 24 kart + 1 joker kart (tek, ortada index 12)
 const STAR_SYMBOL = '🌟'; // tek kart
 
@@ -27,7 +27,6 @@ export function createInitialMemoryState() {
   // 24 kart (12 çift) + 1 yıldız → toplam 25
   const deck = [];
   for (const sym of SYMBOLS) { deck.push(sym); deck.push(sym); }
-  deck.push(STAR_SYMBOL);
 
   // Fisher-Yates shuffle — deterministik seed yok, sunucu tarafında çalışmaz
   // ama bu oyun owner tarafından başlatılıyor, sonra Firestore'a yazılıyor
@@ -38,9 +37,9 @@ export function createInitialMemoryState() {
 
   return {
     cards: deck,            // string[25] — sembol dizisi
-    flipped: Array(25).fill(false),   // açık mı?
-    matched: Array(25).fill(false),   // eşleşti mi (kalıcı açık)?
-    owner: Array(25).fill(null),      // 'X'|'O'|null — kimin eşleştirdiği
+    flipped: Array(16).fill(false),   // açık mı?
+    matched: Array(16).fill(false),   // eşleşti mi (kalıcı açık)?
+    owner: Array(16).fill(null),      // 'X'|'O'|null — kimin eşleştirdiği
     turn: 'X',
     firstPick: null,        // ilk seçilen kart indeksi (null = henüz seçilmedi)
     scoreX: 0,
@@ -251,7 +250,7 @@ export default function Memory({
   const otherRequested= !!(pendingReq && myRole && !iRequested);
 
   const remaining = useMemo(() => {
-    if (!matched) return 25;
+    if (!matched) return 16;
     return matched.filter(m => !m).length;
   }, [matched]);
 
@@ -313,15 +312,15 @@ export default function Memory({
         </div>
       )}
 
-      {/* Grid 5×5 */}
+      {/* Grid 4×4 */}
       <div className="mem-board" style={{
         display:'grid',
-        gridTemplateColumns:'repeat(5,1fr)',
+        gridTemplateColumns:'repeat(4,1fr)',
         gap:5,
         width:'100%',
         maxWidth:320,
       }}>
-        {(cards || Array(25).fill('?')).map((sym, i) => {
+        {(cards || Array(16).fill('?')).map((sym, i) => {
           const isFlipped  = flipped?.[i] || false;
           const isMatched  = matched?.[i] || false;
           const cardOwner  = owner?.[i]   || null;

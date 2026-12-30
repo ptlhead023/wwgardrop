@@ -24,6 +24,7 @@ import { useAuth } from './App';
 import { loadItems } from './ItemCache';
 import { buildSlugMap } from './utils';
 
+import { Rps, createRps, applyRps, restartRps, Battleship, createShips, applyShips, restartShips } from './games/Extra';
 import TicTacToe, {
   createInitialTicTacToeState,
   applyTicTacToeMove,
@@ -67,10 +68,18 @@ const GAME_REGISTRY = {
     component: TicTacToe,
   },
   memory: {
-    label: 'Hafıza', emoji: '🧠', description: '5×5 kart eşleştirme',
+    label: 'Hafıza', emoji: '🧠', description: '4×4 kart eşleştirme',
     minPlayers: 2, maxPlayers: 2,
     createState: createInitialMemoryState,
     component: Memory,
+  },
+  rps: {
+    label: 'Taş Kağıt Makas', emoji: '✊', description: 'Aynı anda seç',
+    minPlayers: 2, maxPlayers: 2, createState: createRps, component: Rps,
+  },
+  battleship: {
+    label: 'Amiral Battı', emoji: '🚢', description: 'Yerleştir ve vur, isabette tekrar atış',
+    minPlayers: 2, maxPlayers: 2, createState: createShips, component: Battleship,
   },
   chess: {
     label: 'Satranç', emoji: '♟️', description: 'Klasik satranç, süre sınırlı',
@@ -840,7 +849,8 @@ export default function GameRoom() {
       }
 
       const apply = gameType === 'chess' ? applyChessMove
-        : gameType === 'memory' ? applyMemoryMove : applyTicTacToeMove;
+        : gameType === 'memory' ? applyMemoryMove
+        : gameType === 'rps' ? applyRps : gameType === 'battleship' ? applyShips : applyTicTacToeMove;
       // Güncel veri üzerinde uygulanır: rakibin teslimi/teklifi eski durumla ezilmez
       const done = await changeGameState(activeRoomId, (gs, room) => {
         if (!room.participantId) return null;
@@ -934,6 +944,8 @@ export default function GameRoom() {
         const type = room.gameType || 'tictactoe';
         const next = type === 'chess' ? restartChess(room.gameState, req.timeLimitMs)
           : type === 'memory' ? restartMemory(room.gameState)
+          : type === 'rps' ? restartRps(room.gameState)
+          : type === 'battleship' ? restartShips(room.gameState)
           : restartTicTacToe(room.gameState);
 
         if (bet > 0) {

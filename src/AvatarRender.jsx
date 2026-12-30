@@ -78,6 +78,7 @@ export default function AvatarRender({
   const {
     bodyPaintSlug        = 'skin-2',
     avatarClothesBodyId,
+    avatarLegsId,
     avatarEyesId,
     avatarHairId,
     avatarHatId,
@@ -119,6 +120,7 @@ export default function AvatarRender({
   const layers = [
     { url: itemUrl(avatarBackId),                  zi: 1  },
     { url: getSkinUrl('body', bodyPaintSlug),      zi: 2  },
+    { url: itemUrl(avatarLegsId),                   zi: 2  },
     { url: itemUrl(avatarClothesBodyId),            zi: 3  },
     { url: getSkinUrl('head', bodyPaintSlug),      zi: 4  },
     showSkinMouth

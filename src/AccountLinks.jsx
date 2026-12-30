@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { doc, setDoc, updateDoc, serverTimestamp, collection, query, where, getDocs, increment, addDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { wwFetch } from './wwApi';
+import { wwFetch, hasWwKey, NO_KEY_MESSAGE } from './wwApi';
 import { linkGoogle, unlinkGoogle } from './session';
 
 /** WW API: Nick ile oyuncu ara */
@@ -88,7 +88,7 @@ export default function AccountLinks({ userId, data, onChanged }) {
         )}
       </LinkRow>
 
-      <LinkRow icon="🐺" title="Wolvesville" detail={hasWW ? (data.ww.username || data.ww.nick) : 'Bağla: +500 🪙 ve gül geliri'}>
+      <LinkRow icon="🐺" title="Wolvesville" detail={hasWW ? (data.ww.username || data.ww.nick) : 'Bağla: +1000 🪙 ve gül geliri'}>
         {!hasWW && <button onClick={() => setWwOpen(true)} style={btn}>Bağla</button>}
         {hasWW && <button onClick={() => { setPinOpen(o => !o); setError(''); }} style={btn}>{data.ww.pin ? 'PIN değiştir' : 'PIN belirle'}</button>}
         {hasWW && <Linked />}
@@ -130,6 +130,7 @@ function WWLinkModal({ userId, isGuest, onClose, onLinked }) {
   };
 
   const handleVerify = async () => {
+    if (!hasWwKey()) return setError(NO_KEY_MESSAGE);
     setError(''); setBusy(true);
     let success = false;
     try {
@@ -149,13 +150,13 @@ function WWLinkModal({ userId, isGuest, onClose, onLinked }) {
 
       await setDoc(doc(db, 'users', userId), {
         ww: { nick: nick.trim().toLowerCase(), username: nick.trim(), pin, id: player.id ?? null, verified: true, verifiedAt: serverTimestamp(), lastSentRoses: sentRoses, lastReceivedRoses: receivedRoses, lastRoseUpdate: serverTimestamp(), rosesPrivate: player.rosesPrivate },
-        coins: increment(500 + roseCoins),
+        coins: increment(1000 + roseCoins * 2),
         ...(isGuest && { authType: 'ww', convertedFromGuest: true }),
       }, { merge: true });
 
       await addDoc(collection(db, 'notifications'), {
         userId, type: 'ww_linked', read: false, createdAt: serverTimestamp(),
-        data: { message: `WW hesabın bağlandı! +500 🪙${roseCoins > 0 ? ` + ${roseCoins.toLocaleString()} 🪙 gül geliri` : ''} kazandın.`, coinsEarned: 500 + roseCoins },
+        data: { message: `WW hesabın bağlandı! +1000 🪙${roseCoins > 0 ? ` + ${(roseCoins * 2).toLocaleString()} 🪙 gül geliri` : ''} kazandın.`, coinsEarned: 1000 + roseCoins * 2 },
       });
       if (roseCoins > 0) {
         await addDoc(collection(db, 'notifications'), {

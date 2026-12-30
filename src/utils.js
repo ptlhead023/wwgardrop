@@ -254,6 +254,31 @@ export const SLOTS = [
 // Mezar ayrı — seçince graveOnly modu
 export const GRAVE_SLOT = { key: 'gravestoneId', type: 'GRAVESTONE', emoji: '🪦', label: 'Mezar' };
 
+export const BADGE_SLOT = { key: 'badgeId', type: 'BADGE', emoji: '🎖', label: 'Rozet' };
+export const LEGS_SLOT  = { key: 'avatarLegsId', type: 'LEGS', emoji: '🦵', label: 'Bacak' };
+export const ALL_SLOTS  = [...SLOTS, BADGE_SLOT, LEGS_SLOT, GRAVE_SLOT];
+
+// ── Setler ────────────────────────────────────────────────────
+export const FREE_SET_SLOTS = 5;
+export const MAX_SET_SLOTS  = 100;
+const SET_KEYS = [...SLOTS.map((s) => s.key), LEGS_SLOT.key];
+const KEEP_IF_MISSING = ['avatarClothesBodyId', 'avatarEyesId']; // boş bırakılamayan slotlar
+
+/** Seti giydirir: deri ve rozet aynı kalır, mezar yalnızca sette varsa değişir. */
+export function applySet(equipped, items) {
+  const next = { ...equipped };
+  for (const k of SET_KEYS) {
+    if (items[k]) next[k] = items[k];
+    else if (!KEEP_IF_MISSING.includes(k)) next[k] = null;
+  }
+  if (items.gravestoneId) next.gravestoneId = items.gravestoneId;
+  return next;
+}
+
+/** Üzerdeki itemlerden set üretir */
+export const takeSet = (equipped) =>
+  Object.fromEntries([...SET_KEYS, 'gravestoneId'].filter((k) => equipped[k]).map((k) => [k, equipped[k]]));
+
 export const RARITY_COLOR = {
   COMMON:    '#64748b',
   RARE:      '#3b82f6',

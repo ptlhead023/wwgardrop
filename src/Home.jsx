@@ -358,7 +358,7 @@ export default function Home() {
             <span style={{ fontSize:20 }}>🐺</span>
             <div style={{ flex:1 }}>
               <p style={{ fontSize:13, fontWeight:700, color:'#e2e8f0', marginBottom:1 }}>Wolvesville'i bağla</p>
-              <p style={{ fontSize:11, color:'#475569' }}>+500 🪙 + gül geliri kazan</p>
+              <p style={{ fontSize:11, color:'#475569' }}>+1000 🪙 + gül geliri kazan</p>
             </div>
             <button onClick={() => setView(VIEWS.PROFILE)} style={{ padding:'7px 12px', borderRadius:10, border:'none', background:'rgba(124,58,237,0.25)', color:'#a78bfa', fontSize:11, fontWeight:700, cursor:'pointer' }}>Bağla →</button>
           </div>

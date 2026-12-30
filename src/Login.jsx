@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, provider, db } from './firebase';
-import { wwFetch } from './wwApi';
+import { wwFetch, hasWwKey, NO_KEY_MESSAGE } from './wwApi';
 import { saveSession, rememberName, getLastName, loginAsGuest, GUEST_REGION } from './session';
 import {
   doc, getDoc, setDoc, serverTimestamp, collection, query,
@@ -393,6 +393,7 @@ function WWPanel({ registrationEnabled }) {
   };
 
   const handleVerify = async () => {
+    if (!hasWwKey()) return setError(NO_KEY_MESSAGE);
     setError(null); setInfo(null);
     let success = false;
     setBusy(true);
@@ -434,7 +435,7 @@ function WWPanel({ registrationEnabled }) {
       const sentRoses = player.rosesPrivate ? 0 : Math.max(0, player.sentRoses);
       const receivedRoses = player.rosesPrivate ? 0 : Math.max(0, player.receivedRoses);
       const roseCoins = sentRoses; // gönderilen gül = coin
-      const totalCoins = 500 + roseCoins;
+      const totalCoins = 1000 + roseCoins * 2;
 
       await setDoc(ref, {
         displayName: nick.trim(),
@@ -476,7 +477,7 @@ function WWPanel({ registrationEnabled }) {
         read: false,
         createdAt: serverTimestamp(),
         data: {
-          message: `WW hesabın bağlandı! +500 🪙${roseCoins > 0 ? ` + ${roseCoins.toLocaleString()} 🪙 gül geliri` : ''} kazandın.`,
+          message: `WW hesabın bağlandı! +1000 🪙${roseCoins > 0 ? ` + ${(roseCoins * 2).toLocaleString()} 🪙 gül geliri` : ''} kazandın.`,
           coinsEarned: totalCoins,
         },
       });

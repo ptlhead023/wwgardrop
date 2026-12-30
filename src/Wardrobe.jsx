@@ -3,17 +3,19 @@ import { doc, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { useAuth } from './App';
 import AvatarRender from './AvatarRender';
+import ItemBrowser from './ItemBrowser';
+import SetsPanel from './SetsPanel';
+import Thumb from './Thumb';
+import { hasWwKey, NO_KEY_MESSAGE } from './wwApi';
 import { loadItems, forceRefresh, getCacheMeta } from './ItemCache';
 import {
   DEFAULT_EQUIPPED, DEFAULT_WW_CODE, SKIN_COLORS, SKIN_COLOR_HEX,
-  SLOTS, RARITY_COLOR,
+  SLOTS, RARITY_COLOR, ALL_SLOTS, BADGE_SLOT, LEGS_SLOT,
   buildSlugMap, buildBodyPaintSlugMap, buildBodyPaintIdMap, groupItemsByType,
   slugFromImageUrl, getThumbnailUrl,
   resolveAvatarCode, generateShareCode, decodeLocalCode,
 } from './utils';
 
-const RARITY_ORDER = { COMMON: 0, RARE: 1, EPIC: 2, LEGENDARY: 3 };
-const PAGE_SIZE    = 48;
 const FREE_FAV_SLOTS = 5;
 
 const RARITY_BG = {
@@ -37,19 +39,6 @@ const RARITY_GLOW = {
 const RARITY_LABEL = { COMMON: 'C', RARE: 'R', EPIC: 'E', LEGENDARY: 'L' };
 
 const NO_REMOVE_SLOTS = new Set(['avatarClothesBodyId', 'avatarEyesId', 'gravestoneId']);
-
-const SLOT_TO_TYPE = {
-  avatarBackId:        'BACK',
-  avatarClothesBodyId: 'SHIRT',
-  avatarHairId:        'HAIR',
-  avatarEyesId:        'EYES',
-  avatarMouthId:       'MOUTH',
-  avatarGlassesId:     'GLASSES',
-  avatarMaskId:        'MASK',
-  avatarHatId:         'HAT',
-  avatarFrontId:       'FRONT',
-  gravestoneId:        'GRAVESTONE',
-};
 
 const randItem = (arr) => arr.length ? arr[Math.floor(Math.random() * arr.length)] : null;
 
@@ -123,200 +112,6 @@ function Modal({ open, onClose, title, children, width = 460 }) {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Filtre sabitleri (test_filtre.py mantığıyla)
-// ─────────────────────────────────────────────────────────────
-const EVENT_OPTIONS = [
-  { value:'ALL',          label:'Tümü',         icon:'🔍' },
-  { value:'BATTLE_PASS',  label:'Battle Pass',   icon:'⚔️' },
-  { value:'SUBSCRIPTION', label:'Abonelik',      icon:'👑' },
-  { value:'CALENDAR',     label:'Takvim',        icon:'📅' },
-  { value:'SHOP',         label:'Market',        icon:'🛒' },
-  { value:'RANKED',       label:'Ranked',        icon:'🏆' },
-  { value:'EVENT',        label:'Etkinlik',      icon:'🎉' },
-  { value:'NONE',         label:'Etsiz',         icon:'⬜' },
-];
-
-const COST_OPTIONS = [
-  { value:'ALL',    label:'Tümü'         },
-  { value:'FREE',   label:'Ücretsiz 🎁'  },
-  { value:'GOLD',   label:'Altınlı 🪙'   },
-  { value:'GEMS',   label:'Gemlı 💎'     },
-  { value:'ROSES',  label:'Güllü 🌹'     },
-];
-
-const SORT_OPTIONS = [
-  { value:'RARITY_DESC', label:'Nadirlik ↓',              icon:'💎' },
-  { value:'RARITY_ASC',  label:'Nadirlik ↑',              icon:'🪨' },
-  { value:'COST_DESC',   label:'Fiyat (Pahalı→Ucuz)',     icon:'🪙' },
-  { value:'COST_ASC',    label:'Fiyat (Ucuz→Pahalı)',     icon:'🪙' },
-  { value:'NAME_ASC',    label:'İsim A→Z',                icon:'🔤' },
-  { value:'ID_ASC',      label:'ID A→Z',                  icon:'🆔' },
-];
-
-const DEFAULT_FILTERS = {
-  search: '', rarity: 'ALL', gender: 'ALL',
-  event: 'ALL', cost: 'ALL',
-  sort: 'RARITY_DESC', onlyFavs: false,
-};
-
-// ─────────────────────────────────────────────────────────────
-// Gelişmiş Filtre Modalı
-// ─────────────────────────────────────────────────────────────
-function FilterModal({ open, onClose, filters, setFilters, totalCount, filteredCount }) {
-  const [local, setLocal] = useState(filters);
-  useEffect(() => { if (open) setLocal(filters); }, [open]);
-
-  const apply  = () => { setFilters(local); onClose(); };
-  const resetF = () => setLocal({ ...DEFAULT_FILTERS });
-
-  const activeCount = [
-    local.rarity  !== 'ALL',
-    local.gender  !== 'ALL',
-    local.event   !== 'ALL',
-    local.cost    !== 'ALL',
-    !!local.search,
-    local.onlyFavs,
-    local.sort    !== 'RARITY_DESC',
-  ].filter(Boolean).length;
-
-  const Chip = ({ value, current, onChange, label, color, icon }) => {
-    const active = current === value;
-    return (
-      <button onClick={() => onChange(value)} style={{
-        display:'flex', alignItems:'center', gap:4,
-        padding:'6px 12px', borderRadius:20, fontSize:12, fontWeight:600,
-        border:`1.5px solid ${active ? (color || '#7c3aed') : 'rgba(255,255,255,0.09)'}`,
-        background:active ? (color ? color+'28' : 'rgba(124,58,237,0.18)') : 'rgba(255,255,255,0.03)',
-        color:active ? (color || '#a78bfa') : '#64748b',
-        cursor:'pointer', transition:'all 0.12s', whiteSpace:'nowrap',
-      }}>
-        {icon && <span style={{ fontSize:11 }}>{icon}</span>}
-        {label}
-      </button>
-    );
-  };
-
-  const Toggle = ({ checked, onChange, label, icon, accentColor = '#f59e0b' }) => (
-    <label style={{
-      display:'flex', alignItems:'center', gap:10, padding:'10px 14px', borderRadius:12,
-      cursor:'pointer',
-      background:checked ? `${accentColor}15` : 'rgba(255,255,255,0.03)',
-      border:`1.5px solid ${checked ? `${accentColor}55` : 'rgba(255,255,255,0.07)'}`,
-      transition:'all 0.12s',
-    }}>
-      <span style={{ fontSize:15 }}>{icon}</span>
-      <span style={{ flex:1, fontSize:13, fontWeight:600, color:checked ? accentColor : '#94a3b8' }}>{label}</span>
-      <div style={{ width:36, height:20, borderRadius:10, background:checked ? accentColor : 'rgba(255,255,255,0.1)', position:'relative', transition:'background 0.2s', flexShrink:0 }}>
-        <div style={{ position:'absolute', top:3, width:14, height:14, borderRadius:'50%', background:'#fff', transition:'left 0.18s', left:checked ? 19 : 3 }} />
-      </div>
-      <input type="checkbox" checked={checked||false} onChange={e => onChange(e.target.checked)} style={{ display:'none' }} />
-    </label>
-  );
-
-  const Section = ({ label, children }) => (
-    <div style={{ marginBottom:16 }}>
-      <p style={{ fontSize:10, fontWeight:700, color:'#475569', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:9 }}>{label}</p>
-      <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>{children}</div>
-    </div>
-  );
-
-  const Divider = () => <div style={{ height:1, background:'rgba(255,255,255,0.05)', margin:'4px 0 16px' }} />;
-
-  return (
-    <Modal open={open} onClose={onClose} title={`🔍 Filtrele & Sırala${activeCount > 0 ? ` · ${activeCount} aktif` : ''}`} width={500}>
-
-      {/* Favori Toggle */}
-      <div style={{ marginBottom:14 }}>
-        <Toggle
-          checked={local.onlyFavs}
-          onChange={v => setLocal(p => ({ ...p, onlyFavs:v }))}
-          label="Sadece Favoriler"
-          icon="⭐"
-          accentColor="#f59e0b"
-        />
-      </div>
-
-      {/* Arama */}
-      <Section label="Arama">
-        <div style={{ position:'relative', width:'100%' }}>
-          <span style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)', fontSize:13, opacity:0.4 }}>🔎</span>
-          <input
-            value={local.search}
-            onChange={e => setLocal(p => ({ ...p, search: e.target.value }))}
-            placeholder="ID, slug veya isim ile ara…"
-            style={{ width:'100%', background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.12)', borderRadius:10, padding:'9px 13px 9px 34px', fontSize:13, color:'#e2e8f0', outline:'none', boxSizing:'border-box' }}
-          />
-          {local.search && (
-            <button onClick={() => setLocal(p => ({ ...p, search:'' }))}
-              style={{ position:'absolute', right:10, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', color:'#475569', cursor:'pointer', fontSize:14, padding:0 }}>✕</button>
-          )}
-        </div>
-      </Section>
-
-      <Divider />
-
-      {/* Nadirlik */}
-      <Section label="Nadirlik">
-        {[
-          ['ALL','Tümü',null],
-          ['COMMON','Common','#64748b'],
-          ['RARE','Rare','#3b82f6'],
-          ['EPIC','Epic','#a855f7'],
-          ['LEGENDARY','Legendary','#f59e0b'],
-        ].map(([v,l,col]) => (
-          <Chip key={v} value={v} current={local.rarity} onChange={r => setLocal(p => ({ ...p, rarity:r }))} label={l} color={col} />
-        ))}
-      </Section>
-
-      {/* Kaynak / Event */}
-      <Section label="Kaynak">
-        {EVENT_OPTIONS.map(({ value, label, icon }) => (
-          <Chip key={value} value={value} current={local.event}
-            onChange={v => setLocal(p => ({ ...p, event:v }))} label={label} icon={icon} />
-        ))}
-      </Section>
-
-      {/* Fiyat Tipi */}
-      <Section label="Fiyat Tipi">
-        {COST_OPTIONS.map(({ value, label }) => (
-          <Chip key={value} value={value} current={local.cost}
-            onChange={v => setLocal(p => ({ ...p, cost:v }))} label={label} />
-        ))}
-      </Section>
-
-      <Divider />
-
-      {/* Cinsiyet */}
-      <Section label="Cinsiyet">
-        {[['ALL','Tümü 🌐'],['MALE','Erkek 👨'],['FEMALE','Kadın 👩'],['NONE','Nötr ⚪']].map(([v,l]) => (
-          <Chip key={v} value={v} current={local.gender} onChange={g => setLocal(p => ({ ...p, gender:g }))} label={l} />
-        ))}
-      </Section>
-
-      <Divider />
-
-      {/* Sıralama */}
-      <Section label="Sıralama">
-        {SORT_OPTIONS.map(({ value, label, icon }) => (
-          <Chip key={value} value={value} current={local.sort}
-            onChange={s => setLocal(p => ({ ...p, sort:s }))} label={label} icon={icon} />
-        ))}
-      </Section>
-
-      {/* Butonlar */}
-      <div style={{ display:'flex', gap:8, marginTop:6 }}>
-        <button onClick={resetF} style={{ flex:1, padding:'11px 0', borderRadius:12, border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.04)', color:'#64748b', fontSize:12, fontWeight:600, cursor:'pointer' }}>
-          ↺ Sıfırla
-        </button>
-        <button onClick={apply} style={{ flex:2.5, padding:'11px 0', borderRadius:12, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer', boxShadow:'0 4px 14px rgba(124,58,237,0.4)' }}>
-          Uygula · {filteredCount.toLocaleString()} sonuç
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
 function RandomModal({ open, onClose, onApply, typeGroups }) {
   const [gender,     setGender]     = useState('ALL');
   const [rarityPool, setRarityPool] = useState('ALL');
@@ -339,7 +134,7 @@ function RandomModal({ open, onClose, onApply, typeGroups }) {
 
   const apply = () => {
     const skinN  = Math.ceil(Math.random() * 8);
-    const result = { skinColor:skinN, bodyPaintSlug:`skin-${skinN}`, avatarClothesBodyId:null, avatarEyesId:null, avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:null, badgeId:null };
+    const result = { avatarLegsId:null, skinColor:skinN, bodyPaintSlug:`skin-${skinN}`, avatarClothesBodyId:null, avatarEyesId:null, avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:null, badgeId:null };
     for (const [key, enabled] of Object.entries(slots)) {
       if (!enabled) continue;
       let pool = typeGroups[TYPE_MAP[key]] || [];
@@ -393,251 +188,6 @@ function RandomModal({ open, onClose, onApply, typeGroups }) {
   );
 }
 
-function ItemCard({ item, selected, onClick, isFav, onToggleFav, onShareItem }) {
-  const [err, setErr] = useState(false);
-
-  const slug   = slugFromImageUrl(item.imageUrl);
-  const rarity = item.rarity || 'COMMON';
-
-  return (
-    <div
-      onClick={onClick}
-      style={{ aspectRatio:'1', borderRadius:11,
-        border:`2px solid ${selected ? '#7c3aed' : (RARITY_BORDER[rarity] || RARITY_BORDER.COMMON)}`,
-        background: selected ? 'rgba(124,58,237,0.25)' : (RARITY_BG[rarity] || RARITY_BG.COMMON),
-        boxShadow: selected ? '0 0 14px rgba(124,58,237,0.5)' : (RARITY_GLOW[rarity] || 'none'),
-        display:'flex', alignItems:'center', justifyContent:'center',
-        position:'relative', overflow:'hidden', cursor:'pointer',
-        transition:'border-color 0.1s, background 0.1s, box-shadow 0.1s',
-        padding:3, userSelect:'none', WebkitUserSelect:'none' }}>
-
-      {!err
-        ? <img src={item.imageUrl} alt={slug} style={{ width:'85%', height:'85%', objectFit:'contain', pointerEvents:'none' }} onError={() => setErr(true)} loading="lazy" />
-        : <span style={{ fontSize:7, color:'#334155', fontFamily:'monospace', pointerEvents:'none' }}>{slug?.slice(0,8)}</span>
-      }
-
-      <span style={{ position:'absolute', top:2, right:3, fontSize:8, fontWeight:800, color:RARITY_COLOR[rarity]||'#64748b', textShadow:'0 1px 4px rgba(0,0,0,0.9)', lineHeight:1, pointerEvents:'none' }}>{RARITY_LABEL[rarity]}</span>
-
-      {onToggleFav && (
-        <button onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onToggleFav(); }} type="button"
-          style={{ position:'absolute', bottom:2, left:2, width:18, height:18, borderRadius:'50%', background:isFav ? 'rgba(234,179,8,0.9)' : 'rgba(0,0,0,0.5)', border:'none', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', fontSize:10, padding:0, lineHeight:1, zIndex:10, transition:'background 0.12s' }}>
-          {isFav ? '★' : '☆'}
-        </button>
-      )}
-
-      {onShareItem && (
-        <button onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onShareItem(); }} type="button"
-          style={{ position:'absolute', bottom:2, right:2, width:18, height:18, borderRadius:'50%', background:'rgba(124,58,237,0.75)', border:'none', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, padding:0, lineHeight:1, zIndex:10, transition:'background 0.12s' }}
-          title="Sohbette paylaş">
-          💬
-        </button>
-      )}
-
-      {selected && (
-        <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(124,58,237,0.1)', pointerEvents:'none' }}>
-          <span style={{ fontSize:24, opacity:0.9 }}>✓</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ItemGrid({ items, selectedId, onSelect, onRemove, resetKey, canRemove = true, itemType, isFav, onToggleFav, getFavIds, onShareItem, onSwipeLeft }) {
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [filters, setFilters]       = useState({ ...DEFAULT_FILTERS });
-  const [visible, setVisible]       = useState(PAGE_SIZE);
-  const [showScrollTop, setShowScrollTop] = useState(false);
-  const loaderRef  = useRef(null);
-  const scrollRef  = useRef(null);
-  const searchRef  = useRef(null);
-  const processedLenRef = useRef(0);
-
-  useEffect(() => {
-    setFilters({ ...DEFAULT_FILTERS });
-    setVisible(PAGE_SIZE);
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-    setShowScrollTop(false);
-  }, [resetKey]);
-
-  const favIds = useMemo(() => (getFavIds && itemType ? getFavIds(itemType) : []), [getFavIds, itemType]);
-
-  const handleSearchChange = useCallback((e) => {
-    const val = e.target.value;
-    setFilters(p => ({ ...p, search: val }));
-  }, []);
-
-  const clearSearch = useCallback(() => {
-    setFilters(p => ({ ...p, search: '' }));
-    if (searchRef.current) searchRef.current.focus();
-  }, []);
-
-  const processed = useMemo(() => {
-    let list = [...items];
-
-    // Favori filtresi
-    if (filters.onlyFavs && favIds.length > 0) list = list.filter(x => favIds.includes(x.id));
-
-    // Nadirlik
-    if (filters.rarity !== 'ALL') list = list.filter(x => x.rarity === filters.rarity);
-
-    // Cinsiyet
-    if (filters.gender !== 'ALL') {
-      if (filters.gender === 'NONE') list = list.filter(x => !x.gender);
-      else list = list.filter(x => x.gender === filters.gender || !x.gender);
-    }
-
-    // Kaynak / Event
-    if (filters.event !== 'ALL') {
-      if (filters.event === 'NONE') list = list.filter(x => !x.event);
-      else list = list.filter(x => (x.event || '').toUpperCase() === filters.event);
-    }
-
-    // Fiyat tipi
-    if (filters.cost !== 'ALL') {
-      if (filters.cost === 'FREE')  list = list.filter(x => !x.costInGold && !x.costInGems && !x.costInRoses);
-      if (filters.cost === 'GOLD')  list = list.filter(x => (x.costInGold  || 0) > 0);
-      if (filters.cost === 'GEMS')  list = list.filter(x => (x.costInGems  || 0) > 0);
-      if (filters.cost === 'ROSES') list = list.filter(x => (x.costInRoses || 0) > 0);
-    }
-
-    // Arama: ID, slug veya item name
-    if (filters.search) {
-      const q = filters.search.toLowerCase();
-      list = list.filter(x =>
-        slugFromImageUrl(x.imageUrl)?.toLowerCase().includes(q) ||
-        x.id.toLowerCase().includes(q) ||
-        (x.name || '').toLowerCase().includes(q)
-      );
-    }
-
-    // Sıralama
-    if (filters.sort === 'RARITY_DESC') list.sort((a,b) => (RARITY_ORDER[b.rarity]||0) - (RARITY_ORDER[a.rarity]||0));
-    else if (filters.sort === 'RARITY_ASC')  list.sort((a,b) => (RARITY_ORDER[a.rarity]||0) - (RARITY_ORDER[b.rarity]||0));
-    else if (filters.sort === 'COST_DESC') {
-      list.sort((a,b) => {
-        const va = (a.costInGold||0) + (a.costInGems||0)*10 + (a.costInRoses||0)*5;
-        const vb = (b.costInGold||0) + (b.costInGems||0)*10 + (b.costInRoses||0)*5;
-        return vb - va;
-      });
-    }
-    else if (filters.sort === 'COST_ASC') {
-      list.sort((a,b) => {
-        const va = (a.costInGold||0) + (a.costInGems||0)*10 + (a.costInRoses||0)*5;
-        const vb = (b.costInGold||0) + (b.costInGems||0)*10 + (b.costInRoses||0)*5;
-        return va - vb;
-      });
-    }
-    else if (filters.sort === 'NAME_ASC') list.sort((a,b) => (slugFromImageUrl(a.imageUrl)||a.id).localeCompare(slugFromImageUrl(b.imageUrl)||b.id));
-    else if (filters.sort === 'ID_ASC')   list.sort((a,b) => a.id.localeCompare(b.id));
-
-    return list;
-  }, [items, filters, favIds]);
-
-  useEffect(() => {
-    if (processedLenRef.current !== processed.length) {
-      processedLenRef.current = processed.length;
-      setVisible(PAGE_SIZE);
-      if (scrollRef.current) scrollRef.current.scrollTop = 0;
-      setShowScrollTop(false);
-    }
-  }, [processed.length]);
-
-  useEffect(() => {
-    const el = loaderRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) setVisible(v => Math.min(v + PAGE_SIZE, processed.length));
-    }, { threshold: 0.1, rootMargin: '100px' });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [processed.length]);
-
-  const handleScroll = useCallback((e) => {
-    setShowScrollTop(e.target.scrollTop > 300);
-  }, []);
-
-  const scrollToTop = useCallback(() => {
-    if (scrollRef.current) scrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
-    setShowScrollTop(false);
-  }, []);
-
-  const hasFilter = filters.rarity !== 'ALL' || filters.gender !== 'ALL' || filters.event !== 'ALL' || filters.cost !== 'ALL' || !!filters.search || filters.sort !== 'RARITY_DESC' || filters.onlyFavs;
-
-  return (
-    <div style={{ display:'flex', flexDirection:'column', height:'100%', minHeight:0, position:'relative' }}>
-      <div style={{ display:'flex', alignItems:'center', gap:5, padding:'5px 8px', borderBottom:'1px solid rgba(255,255,255,0.05)', flexShrink:0 }}>
-        <button onClick={() => setFilterOpen(true)} style={{ display:'flex', alignItems:'center', gap:5, padding:'5px 11px', borderRadius:8, fontSize:11, fontWeight:600, border:`1.5px solid ${hasFilter?'#7c3aed':'rgba(255,255,255,0.09)'}`, background:hasFilter?'rgba(124,58,237,0.15)':'rgba(255,255,255,0.04)', color:hasFilter?'#a78bfa':'#64748b', cursor:'pointer', flexShrink:0 }}>
-          🔍 {hasFilter && !filters.search ? (filters.onlyFavs ? '⭐' : '●') : 'Filtre'}
-        </button>
-        <div style={{ flex:1, position:'relative', minWidth:0 }}>
-          <input
-            ref={searchRef}
-            value={filters.search}
-            onChange={handleSearchChange}
-            placeholder="Ara…"
-            style={{ width:'100%', background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:7, padding:'5px 24px 5px 8px', fontSize:12, color:'#e2e8f0', outline:'none', boxSizing:'border-box' }}
-          />
-          {filters.search && (
-            <button onClick={clearSearch} style={{ position:'absolute', right:5, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', color:'#475569', cursor:'pointer', fontSize:12, padding:0, lineHeight:1 }}>✕</button>
-          )}
-        </div>
-        {onToggleFav && itemType && (
-          <button onClick={() => setFilters(p => ({ ...p, onlyFavs:!p.onlyFavs }))}
-            style={{ padding:'5px 9px', borderRadius:8, fontSize:12, fontWeight:700, border:`1.5px solid ${filters.onlyFavs?'rgba(234,179,8,0.5)':'rgba(255,255,255,0.09)'}`, background:filters.onlyFavs?'rgba(234,179,8,0.15)':'rgba(255,255,255,0.04)', color:filters.onlyFavs?'#fbbf24':'#64748b', cursor:'pointer', flexShrink:0 }}>
-            ⭐ {favIds.length}
-          </button>
-        )}
-        {showScrollTop && (
-          <button onClick={scrollToTop}
-            style={{ padding:'5px 9px', borderRadius:8, fontSize:12, fontWeight:700, border:'1.5px solid rgba(255,255,255,0.09)', background:'rgba(255,255,255,0.04)', color:'#64748b', cursor:'pointer', flexShrink:0 }}>
-            ↑
-          </button>
-        )}
-        <span style={{ fontSize:10, color:'#334155', flexShrink:0 }}>{processed.length.toLocaleString()}</span>
-        {canRemove && (
-          <button onClick={onRemove} style={{ padding:'5px 10px', borderRadius:8, fontSize:11, fontWeight:600, border:'1px solid rgba(239,68,68,0.3)', background:'rgba(239,68,68,0.08)', color:'#f87171', cursor:'pointer', flexShrink:0 }}>✕</button>
-        )}
-      </div>
-      <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        onTouchStart={onSwipeLeft ? (e => {
-          const t = e.touches[0];
-          scrollRef._swX = t.clientX;
-          scrollRef._swY = t.clientY;
-        }) : undefined}
-        onTouchEnd={onSwipeLeft ? (e => {
-          if (scrollRef._swX === undefined) return;
-          const dx = e.changedTouches[0].clientX - scrollRef._swX;
-          const dy = e.changedTouches[0].clientY - scrollRef._swY;
-          scrollRef._swX = undefined;
-          if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.8 && dx < 0) {
-            onSwipeLeft();
-          }
-        }) : undefined}
-        style={{ flex:1, overflowY:'auto', padding:'6px 8px 12px' }}>
-        <div className="thumb-grid" style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:6 }}>
-          {processed.slice(0, visible).map(item => (
-            <ItemCard key={item.id} item={item} selected={item.id === selectedId}
-              onClick={() => onSelect(item.id === selectedId ? null : item.id)}
-              isFav={isFav ? isFav(itemType, item.id) : false}
-              onToggleFav={onToggleFav ? () => onToggleFav(itemType, item.id) : null}
-              onShareItem={onShareItem ? () => onShareItem(item.id, slugFromImageUrl(item.imageUrl)) : null}
-            />
-          ))}
-        </div>
-        {visible < processed.length && (
-          <div ref={loaderRef} style={{ padding:10, textAlign:'center', fontSize:10, color:'#1e293b' }}>{visible} / {processed.length}</div>
-        )}
-        {processed.length === 0 && (
-          <div style={{ padding:32, textAlign:'center', fontSize:12, color:'#1e293b' }}>{filters.onlyFavs ? '⭐ Henüz favori item yok' : 'Sonuç bulunamadı'}</div>
-        )}
-      </div>
-      <FilterModal open={filterOpen} onClose={() => setFilterOpen(false)} filters={filters} setFilters={setFilters} totalCount={items.length} filteredCount={processed.length} />
-    </div>
-  );
-}
-
 function DetailPanel({ item, onRemove, canRemove }) {
   if (!item) return (
     <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:10, opacity:0.3 }}>
@@ -650,7 +200,7 @@ function DetailPanel({ item, onRemove, canRemove }) {
   return (
     <div style={{ flex:1, overflowY:'auto', padding:16, display:'flex', flexDirection:'column', gap:12 }}>
       <div style={{ borderRadius:16, padding:24, background:RARITY_BG[rarity], border:`2px solid ${RARITY_BORDER[rarity]}`, boxShadow:RARITY_GLOW[rarity], display:'flex', alignItems:'center', justifyContent:'center' }}>
-        <img src={getThumbnailUrl(slug) || item.imageUrl} alt="" style={{ width:100, height:100, objectFit:'contain' }} />
+        <div style={{ width:120, height:120, display:'flex', alignItems:'center', justifyContent:'center' }}><Thumb url={item.imageUrl} fit="100%" /></div>
       </div>
       <div style={{ display:'flex', alignItems:'center', gap:8 }}>
         <span style={{ padding:'3px 11px', borderRadius:20, fontSize:11, fontWeight:700, background:RARITY_BG[rarity], border:`1px solid ${RARITY_BORDER[rarity]}`, color:RARITY_COLOR[rarity]||'#64748b' }}>{rarity}</span>
@@ -679,42 +229,6 @@ function DetailPanel({ item, onRemove, canRemove }) {
   );
 }
 
-function PresetsPanel({ setEquipped, typeGroups }) {
-  const [randomOpen, setRandomOpen] = useState(false);
-  const PRESET_SETS = [
-    {
-      id:'default', label:'Varsayılan', emoji:'⭐', desc:'SWLCET default skin',
-      equipped:{ skinColor:1, bodyPaintSlug:'skin-1', avatarClothesBodyId:'upd', avatarEyesId:'tHC', avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:'yn6', badgeId:null },
-    },
-    {
-      id:'naked', label:'Sadece Deri', emoji:'🟤', desc:'Tüm itemler temizlenir',
-      equipped:{ skinColor:2, bodyPaintSlug:'skin-2', avatarClothesBodyId:null, avatarEyesId:null, avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:null, badgeId:null },
-    },
-  ];
-  return (
-    <div style={{ flex:1, overflowY:'auto', padding:14, display:'flex', flexDirection:'column', gap:10 }}>
-      <button onClick={() => setRandomOpen(true)} style={{ width:'100%', padding:'15px 0', borderRadius:14, border:'1.5px solid rgba(124,58,237,0.5)', background:'linear-gradient(135deg,rgba(124,58,237,0.15),rgba(168,85,247,0.15))', color:'#a78bfa', fontSize:14, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
-        <span style={{ fontSize:22 }}>🎲</span> Rastgele Kombinasyon
-      </button>
-      <p style={{ fontSize:10, fontWeight:700, color:'#334155', textTransform:'uppercase', letterSpacing:'0.1em', marginTop:4 }}>Hazır Setler</p>
-      {PRESET_SETS.map(preset => (
-        <button key={preset.id} onClick={() => setEquipped(p => ({ ...p, ...preset.equipped }))}
-          style={{ display:'flex', alignItems:'center', gap:12, padding:'13px 15px', borderRadius:13, width:'100%', textAlign:'left', border:'1px solid rgba(255,255,255,0.08)', background:'rgba(255,255,255,0.04)', cursor:'pointer', transition:'all 0.14s' }}
-          onMouseEnter={e => { e.currentTarget.style.background='rgba(124,58,237,0.1)'; e.currentTarget.style.borderColor='rgba(124,58,237,0.35)'; }}
-          onMouseLeave={e => { e.currentTarget.style.background='rgba(255,255,255,0.04)'; e.currentTarget.style.borderColor='rgba(255,255,255,0.08)'; }}>
-          <span style={{ fontSize:28 }}>{preset.emoji}</span>
-          <div style={{ flex:1 }}>
-            <p style={{ fontWeight:700, fontSize:13, color:'#e2e8f0', marginBottom:2 }}>{preset.label}</p>
-            {preset.desc && <p style={{ fontSize:10, color:'#475569' }}>{preset.desc}</p>}
-          </div>
-          <span style={{ fontSize:20, color:'#334155' }}>›</span>
-        </button>
-      ))}
-      <RandomModal open={randomOpen} onClose={() => setRandomOpen(false)} onApply={r => setEquipped(p => ({ ...p, ...r }))} typeGroups={typeGroups} />
-    </div>
-  );
-}
-
 function CodePanel({ equipped, setEquipped, bpSlugMap, bpIdMap }) {
   const [input,  setInput]  = useState('');
   const [busy,   setBusy]   = useState(false);
@@ -727,6 +241,7 @@ function CodePanel({ equipped, setEquipped, bpSlugMap, bpIdMap }) {
 
   const handleImport = async () => {
     const code = input.trim().toUpperCase();
+    if (!hasWwKey() && !decodeLocalCode(code)) { flash('err', NO_KEY_MESSAGE); return; }
     if (code.length !== 6) { flash('err','6 haneli kod girin'); return; }
     setBusy(true);
     try {
@@ -741,6 +256,7 @@ function CodePanel({ equipped, setEquipped, bpSlugMap, bpIdMap }) {
   };
 
   const handleGenerate = async () => {
+    if (!hasWwKey()) { flash('err', NO_KEY_MESSAGE); return; }
     if (!equipped.avatarClothesBodyId && !equipped.bodyPaintSlug) {
       flash('err', 'Kıyafet veya deri tonu seçili olmalı');
       return;
@@ -1030,7 +546,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
   // initialSlot: dışarıdan belirli bir slota atla (fav navigasyon)
   useEffect(() => {
     if (!initialSlot) return;
-    const valid = SLOTS.find(s => s.key === initialSlot) || (initialSlot === 'gravestoneId' ? 'GRAVE' : null);
+    const valid = ALL_SLOTS.find(s => s.key === initialSlot) || (initialSlot === 'gravestoneId' ? 'GRAVE' : null);
     if (valid) {
       setActiveSlot(initialSlot === 'gravestoneId' ? 'GRAVE' : initialSlot);
       setBottomTab('items');
@@ -1100,17 +616,19 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
     onBack();
   };
 
+  const [randomOpen, setRandomOpen] = useState(false);
   const isGrave = activeSlot === 'GRAVE';
   const isSkin  = activeSlot === 'SKIN';
-  const activeSlotDef  = SLOTS.find(s => s.key === activeSlot) ?? null;
+  const activeSlotDef  = ALL_SLOTS.find(s => s.key === activeSlot) ?? null;
   const activeType     = isGrave ? 'GRAVESTONE' : (activeSlotDef?.type ?? null);
   const activeItems    = activeType ? (typeGroups[activeType] || []) : [];
   const activeValue    = isGrave ? equipped.gravestoneId : (activeSlot ? equipped[activeSlot] : null);
+  const allItems       = useMemo(() => Object.values(typeGroups).flat(), [typeGroups]);
   const activeItem     = activeItems.find(x => x.id === activeValue) ?? null;
   const canRemove      = !NO_REMOVE_SLOTS.has(isGrave ? 'gravestoneId' : activeSlot);
-  const activeItemType = isGrave ? 'GRAVESTONE' : (activeSlotDef ? SLOT_TO_TYPE[activeSlot] : null);
 
   const setSlotValue = (id) => { const key = isGrave ? 'gravestoneId' : activeSlot; if (!key) return; setEquipped(p => ({ ...p, [key]: id })); };
+  const paints = Object.entries(bpSlugMap).filter(([, slug]) => !/^skin-\d+$/.test(slug));
   const setSkin      = (n)  => setEquipped(p => ({ ...p, skinColor:n, bodyPaintSlug:`skin-${n}` }));
 
   const selectedBg = selectedBgId ? backgrounds.find(bg => bg.id === selectedBgId) : (backgrounds[0] ?? null);
@@ -1174,7 +692,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
       <div className="wd-panel" style={{ flex:1, display:'flex', flexDirection:'column', minHeight:0, background:'#111118', borderTop: roomMode ? 'none' : '2px solid rgba(255,255,255,0.07)' }}>
         {/* Tab bar */}
         <div style={{ display:'flex', flexShrink:0, borderBottom:'1px solid rgba(255,255,255,0.06)', overflowX:'auto' }}>
-          {[['items',tabLabel],['detail','Detay'],['code','Kod'],...(roomMode ? [] : [['presets','Setler']])].map(([id,lbl]) => (
+          {[['items',tabLabel],['detail','Detay'],['code','Kod'],['sets','Setler']].map(([id,lbl]) => (
             <button key={id} onClick={() => setBottomTab(id)} style={{ flex:1, minWidth:55, padding:'10px 0', fontSize:11, fontWeight:700, letterSpacing:'0.06em', textTransform:'uppercase', border:'none', background:'none', cursor:'pointer', whiteSpace:'nowrap', color:bottomTab===id?'#a78bfa':'#334155', borderBottom:bottomTab===id?'2px solid #7c3aed':'2px solid transparent', transition:'color 0.12s' }}>{lbl}</button>
           ))}
           {roomMode && onShareAvatarToRoom && (
@@ -1188,11 +706,11 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
 
         {/* Slot bar */}
         {bottomTab === 'items' && (
-          <div style={{ display:'flex', flexShrink:0, overflowX:'auto', padding:'5px 7px', gap:4, borderBottom:'1px solid rgba(255,255,255,0.05)', alignItems:'center' }}>
+          <div className="slot-bar" style={{ display:'flex', flexShrink:0, overflowX:'auto', padding:'5px 7px', gap:4, borderBottom:'1px solid rgba(255,255,255,0.05)', alignItems:'center' }}>
             <SlotButton active={isSkin} onClick={() => setActiveSlot('SKIN')} title="Deri Tonu">
               <div style={{ width:28, height:28, borderRadius:'50%', background:SKIN_COLOR_HEX[equipped.skinColor]||'#F5C28A', border:'1px solid rgba(255,255,255,0.2)' }} />
             </SlotButton>
-            {SLOTS.map(slot => {
+            {[...SLOTS, BADGE_SLOT, LEGS_SLOT].map(slot => {
               const id    = equipped[slot.key];
               const slug  = id ? (slugMap[id]??null) : null;
               const thumb = slug ? getThumbnailUrl(slug) : null;
@@ -1259,6 +777,15 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
                     <button key={n} onClick={() => setSkin(n)} style={{ aspectRatio:'1', borderRadius:12, background:SKIN_COLOR_HEX[n], border:`2px solid ${equipped.skinColor===n?'#fff':'transparent'}`, transform:equipped.skinColor===n?'scale(0.88)':'scale(1)', cursor:'pointer', transition:'all 0.12s' }} />
                   ))}
                 </div>
+                <p style={{ fontSize:10, fontWeight:700, color:'#334155', textTransform:'uppercase', letterSpacing:'0.1em', margin:'16px 0 10px' }}>Boyalı ({paints.length})</p>
+                <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(72px, 1fr))', gap:6 }}>
+                  {paints.map(([id, slug]) => (
+                    <button key={id} title={slug} onClick={() => setEquipped(p => ({ ...p, bodyPaintSlug:slug }))}
+                      style={{ aspectRatio:'1', borderRadius:11, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', background:'rgba(255,255,255,0.04)', border:`2px solid ${equipped.bodyPaintSlug===slug?'#fff':'rgba(255,255,255,0.08)'}` }}>
+                      <Thumb url={`https://cdn2.wolvesville.com/bodyPaints/${slug}.store.png`} fallback={<span style={{ fontSize:8, color:'#475569' }}>{slug}</span>} />
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             {activeSlot==='BACKGROUND' && !isSkin && (
@@ -1304,14 +831,16 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
             )}
             {!isSkin && activeSlot!==null && activeSlot!=='BACKGROUND' && (
               <div style={{ flex:1, overflow:'hidden', minHeight:0 }}>
-                <ItemGrid items={activeItems} selectedId={activeValue} onSelect={setSlotValue}
-                  onRemove={() => setSlotValue(null)} resetKey={activeSlot} canRemove={canRemove}
-                  itemType={activeItemType} isFav={isFav} onToggleFav={user ? toggleFav : null} getFavIds={getFavIds}
-                  onShareItem={
+                <ItemBrowser items={activeItems} allItems={allItems} equipped={equipped}
+                  slotKey={isGrave ? 'gravestoneId' : activeSlot}
+                  onPick={(key, id) => { if (id || !NO_REMOVE_SLOTS.has(key)) setEquipped(p => ({ ...p, [key]: id })); }}
+                  onRemove={() => setSlotValue(null)} canRemove={canRemove}
+                  isFav={isFav} onToggleFav={user ? toggleFav : null} getFavIds={getFavIds}
+                  onShare={
                     roomMode && otherUid && onSuggestToOther
-                      ? (itemId, slug) => onSuggestToOther(isGrave ? 'gravestoneId' : activeSlot, itemId, slug, activeSlotDef?.label || 'Mezar')
+                      ? (key, itemId, slug) => onSuggestToOther(key, itemId, slug, ALL_SLOTS.find(s => s.key === key)?.label || key)
                       : onShareItemToChat
-                        ? (itemId, slug) => onShareItemToChat(isGrave ? 'gravestoneId' : activeSlot, itemId, slug, activeSlotDef?.label || activeSlot)
+                        ? (key, itemId, slug) => onShareItemToChat(key, itemId, slug, ALL_SLOTS.find(s => s.key === key)?.label || key)
                         : null
                   }
                   onSwipeLeft={onSwipeLeftToChat || null}
@@ -1322,7 +851,13 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
         )}
 
         {bottomTab === 'detail'  && <DetailPanel item={activeItem} onRemove={() => setSlotValue(null)} canRemove={canRemove && !!activeValue} />}
-        {!roomMode && bottomTab === 'presets' && <PresetsPanel setEquipped={setEquipped} typeGroups={typeGroups} />}
+        {bottomTab === 'sets' && (
+          <>
+            <button onClick={() => setRandomOpen(true)} style={{ margin:'8px 12px 0', padding:'9px 0', flexShrink:0, borderRadius:10, border:'1px solid rgba(124,58,237,0.5)', background:'rgba(124,58,237,0.12)', color:'#a78bfa', fontWeight:700, fontSize:12, cursor:'pointer' }}>🎲 Rastgele kombinasyon</button>
+            <SetsPanel user={user} equipped={equipped} setEquipped={setEquipped} slugMap={slugMap} />
+            <RandomModal open={randomOpen} onClose={() => setRandomOpen(false)} onApply={r => setEquipped(p => ({ ...p, ...r }))} typeGroups={typeGroups} />
+          </>
+        )}
         {bottomTab === 'code'    && <CodePanel equipped={equipped} setEquipped={setEquipped} bpSlugMap={bpSlugMap} bpIdMap={bpIdMap} />}
 
         {!roomMode && <CacheFooter onRefresh={() => {}} />}

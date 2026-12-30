@@ -11,14 +11,14 @@ import Admin    from './Admin';
 import Shop     from './Shop';
 import Room     from './Room';
 import GameRoom from './GameRoom';
-import { lazy, Suspense } from 'react';
-const Fps = lazy(() => import('./games/Fps'));
+import Wardrobes from './Wardrobes';
+import { sweepRooms } from './games/staleRooms';
 
 export const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
 export const VIEWS = {
-  FPS: 'fps',
+  WARDROBES: 'wardrobes',
   LOGIN:      'login',
   HOME:       'home',
   WARDROBE:   'wardrobe',
@@ -32,8 +32,8 @@ export const VIEWS = {
 const NAV_ITEMS = [
   { view: VIEWS.HOME,    icon: '🏠', label: 'Ana Sayfa' },
   { view: VIEWS.SHOP,    icon: '🛒', label: 'Mağaza'    },
+  { view: VIEWS.WARDROBES, icon: '👕', label: 'Gardrop'   },
   { view: VIEWS.PROFILE, icon: '👤', label: 'Profil'    },
-  { view: VIEWS.FPS,     icon: '🔫', label: 'FPS'       },
 ];
 
 const LS_EQUIPPED_KEY = 'ww_equipped';
@@ -342,6 +342,14 @@ export default function App() {
   }, [authUser]);
 
   // ── Render ─────────────────────────────────────────────────
+  useEffect(() => {
+    if (!authUser?.uid) return;
+    const run = () => sweepRooms(authUser.uid).catch(() => {});
+    run();
+    const id = setInterval(run, 5 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [authUser?.uid]);
+
   if (!configLoaded || authUser === undefined) return <LoadingScreen />;
   if (maintenance !== null && !userDoc?.isAdmin) return <MaintenanceBanner message={maintenance} />;
   if (userDoc?.isBanned) return <BannedScreen onLogout={logout} />;
@@ -357,7 +365,7 @@ export default function App() {
     </AuthContext.Provider>
   );
 
-  const showNav = view !== VIEWS.ADMIN && view !== VIEWS.ROOM && view !== VIEWS.GAME_ROOM && view !== VIEWS.FPS;
+  const showNav = view !== VIEWS.ADMIN && view !== VIEWS.ROOM && view !== VIEWS.GAME_ROOM;
 
   return (
     <AuthContext.Provider value={ctx}>
@@ -366,11 +374,11 @@ export default function App() {
         {view === VIEWS.HOME && userDoc && <LinkHint userDoc={userDoc} onOpen={() => setView(VIEWS.PROFILE)} />}
         {view === VIEWS.HOME      && <Home />}
         {view === VIEWS.PROFILE   && <Profile />}
+        {view === VIEWS.WARDROBES && <Wardrobes onEdit={() => setView(VIEWS.ROOM)} />}
         {view === VIEWS.SHOP      && <Shop />}
         {view === VIEWS.ADMIN     && <Admin />}
         {view === VIEWS.ROOM      && <Room />}
         {view === VIEWS.GAME_ROOM && <GameRoom />}
-        {view === VIEWS.FPS && <Suspense fallback={null}><Fps onExit={() => setView(VIEWS.HOME)} /></Suspense>}
       </div>
       {showNav && <BottomNav view={view} setView={setView} />}
     </AuthContext.Provider>

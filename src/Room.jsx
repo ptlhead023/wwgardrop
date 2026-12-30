@@ -9,6 +9,7 @@ import { useAuth } from './App';
 import AvatarRender from './AvatarRender';
 import { WardrobeEditor, useFavorites } from './Wardrobe';
 import { loadItems } from './ItemCache';
+import { hasWwKey } from './wwApi';
 import {
   buildSlugMap, buildBodyPaintSlugMap, buildBodyPaintIdMap,
   groupItemsByType, getThumbnailUrl,
@@ -28,7 +29,7 @@ function guardedSnapshot(buildQuery, onData, onErr) {
 const SLOT_TO_TYPE = {
   avatarBackId: 'BACK', avatarClothesBodyId: 'SHIRT', avatarHairId: 'HAIR',
   avatarEyesId: 'EYES', avatarMouthId: 'MOUTH', avatarGlassesId: 'GLASSES',
-  avatarMaskId: 'MASK', avatarHatId: 'HAT', avatarFrontId: 'FRONT', gravestoneId: 'GRAVESTONE',
+  avatarMaskId: 'MASK', avatarHatId: 'HAT', avatarFrontId: 'FRONT', gravestoneId: 'GRAVESTONE', badgeId: 'BADGE', avatarLegsId: 'LEGS',
 };
 function slotToType(slot) { return slot ? (SLOT_TO_TYPE[slot] ?? null) : null; }
 
@@ -348,27 +349,27 @@ function ChatMessage({ msg, myUid, onWear, onFav, isFav, onAddToWardrobe, slugMa
               <div style={{ width: 40, height: 40, borderRadius: 12, background: 'rgba(124,58,237,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>👤</div>
             )}
             <div style={{ flex: 1 }}>
-              <p style={{ fontSize: 9, fontWeight: 700, color: '#64748b', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Avatar Kodu</p>
+              <p style={{ fontSize: 9, fontWeight: 700, color: '#64748b', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{msg.avatarCode ? 'Avatar Kodu' : 'Avatar'}</p>
               <p style={{ fontSize: 20, fontWeight: 800, color: '#e2e8f0', letterSpacing: '0.15em', fontFamily: 'monospace' }}>{msg.avatarCode}</p>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             {!isMe && (
-              <button onClick={() => onWear?.('__avatar__', null, msg.avatarCode)}
+              <button onClick={() => onWear?.('__avatar__', null, msg.avatarCode, msg.equippedSnapshot)}
                 style={{ flex: 1, padding: '7px 0', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,rgba(124,58,237,0.5),rgba(168,85,247,0.5))', color: '#e9d5ff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
                 👕 Giy
               </button>
             )}
             {!isMe && (
-              <button onClick={() => onAddToWardrobe?.({ type: 'avatar', avatarCode: msg.avatarCode })}
+              <button onClick={() => onAddToWardrobe?.({ type: 'avatar', avatarCode: msg.avatarCode, snapshot: msg.equippedSnapshot })}
                 style={{ flex: 1, padding: '7px 0', borderRadius: 10, border: '1px solid rgba(34,197,94,0.3)', background: 'rgba(34,197,94,0.08)', color: '#4ade80', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
                 👗 Gardrop
               </button>
             )}
-            <button onClick={() => copyCode(msg.avatarCode)}
+            {msg.avatarCode && <button onClick={() => copyCode(msg.avatarCode)}
               style={{ flex: isMe ? 2 : 1, padding: '7px 0', borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)', color: copied ? '#4ade80' : '#64748b', fontSize: 11, fontWeight: 600, cursor: 'pointer', transition: 'color 0.2s' }}>
               {copied ? '✓' : '📋'}
-            </button>
+            </button>}
           </div>
         </div>
       </div>
@@ -428,7 +429,7 @@ function ChatMessage({ msg, myUid, onWear, onFav, isFav, onAddToWardrobe, slugMa
   );
 }
 
-function ChatTab({ roomId, myUid, myName, onSwipeRight, onWearFromChat, isFav, toggleFav, onAddToWardrobeFromChat, slugMap }) {
+function ChatTab({ showTip, onCloseTip, roomId, myUid, myName, onSwipeRight, onWearFromChat, isFav, toggleFav, onAddToWardrobeFromChat, slugMap }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const bottomRef = useRef(null);
@@ -472,6 +473,17 @@ function ChatTab({ roomId, myUid, myName, onSwipeRight, onWearFromChat, isFav, t
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}
       onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      {showTip && (
+        <div style={{ margin: '8px 10px 0', padding: '10px 12px', borderRadius: 14, background: 'rgba(124,58,237,0.14)', border: '1px solid rgba(124,58,237,0.35)', fontSize: 12, color: '#cbd5e1', lineHeight: 1.6, flexShrink: 0, maxHeight: '45%', overflowY: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            <strong style={{ flex: 1, color: '#c4b5fd' }}>👋 Hoş geldin! Küçük ipuçları</strong>
+            <button onClick={onCloseTip} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>✕</button>
+          </div>
+          📱 Bir iteme <b>basılı tut</b>: ★ favori, 💬 sohbette paylaş, 🧩 aynı serinin parçaları.<br />
+          🖱 PC'de üzerine gel veya sağ tıkla.<br />
+          👗 <b>Setler</b> sekmesinden hazır bir set tak, sonra parçalarını değiştir.
+        </div>
+      )}
       <div style={{ flex: 1, overflowY: 'auto', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6, WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain' }}>
         {messages.length === 0 && (
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -696,7 +708,7 @@ export default function Room() {
         const wds = snap.data().wardrobes || [];
         setLiveWardrobes(wds);
         setWardrobeSlots(snap.data().wardrobeSlots || 2);
-        setActiveWardrobeId(prev => prev ?? (wds[0]?.id || null));
+        setActiveWardrobeId(prev => prev ?? (wds.find(w => w.id === snap.data().activeWardrobeId)?.id || wds[0]?.id || null));
       }
     });
     return unsub;
@@ -811,6 +823,10 @@ export default function Room() {
     if (!activeRoomId || !user?.uid) return;
     try { await deleteDoc(doc(db, 'rooms', activeRoomId, 'equipped', user.uid)); } catch { }
   }, [activeRoomId, user?.uid]);
+
+  // Bilgi mesajı odadan çıkınca sıfırlanır: her girişte yeniden görünür
+  const [tipClosedFor, setTipClosedFor] = useState(null);
+  useEffect(() => { if (!activeRoomId) setTipClosedFor(null); }, [activeRoomId]);
 
   /* ── Items yükle ── */
   useEffect(() => {
@@ -998,8 +1014,9 @@ export default function Room() {
     }
     setSharingAvatar(true);
     try {
-      const code = await generateShareCode(myEquipped, bpIdMap);
-      if (!code || typeof code !== 'string' || code.length < 4) throw new Error('API geçersiz kod döndürdü');
+      // Anahtar yoksa kod üretilmez; avatar anlık görüntüyle paylaşılır
+      const code = hasWwKey() ? await generateShareCode(myEquipped, bpIdMap) : null;
+      if (hasWwKey() && (!code || typeof code !== 'string' || code.length < 4)) throw new Error('API geçersiz kod döndürdü');
       await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), {
         uid: user.uid, displayName: myName,
         type: 'avatar', avatarCode: code,
@@ -1008,7 +1025,7 @@ export default function Room() {
       });
       setTabAndRef('chat');
       setUnreadChat(0);
-      showToast(`Avatar paylaşıldı: ${code} ✓`);
+      showToast(code ? `Avatar paylaşıldı: ${code} ✓` : 'Avatar paylaşıldı ✓');
     } catch (e) {
       const m = e.message || '';
       showToast(m.includes('403') || m.includes('allowlist') ? 'API erişim hatası' : m || 'Kod üretilemedi', false);
@@ -1016,14 +1033,14 @@ export default function Room() {
   }, [activeRoomId, user?.uid, myEquipped, myName, bpIdMap, showToast, sharingAvatar, setTabAndRef]);
 
   /* ── Sohbetten giy ── */
-  const handleWearFromChat = useCallback(async (slotOrFlag, itemId, avatarCode) => {
-    if (slotOrFlag === '__avatar__' && avatarCode) {
+  const handleWearFromChat = useCallback(async (slotOrFlag, itemId, avatarCode, snapshot) => {
+    if (slotOrFlag === '__avatar__' && (avatarCode || snapshot)) {
       try {
-        const resolved = await resolveAvatarCode(avatarCode, bpSlugMap);
+        const resolved = snapshot || await resolveAvatarCode(avatarCode, bpSlugMap);
         const next = { ...DEFAULT_EQUIPPED, ...resolved };
         setMyEquipped(next);
         writeMyEquipped(next);
-        showToast(`${avatarCode} kodu giyildi!`);
+        showToast(avatarCode ? `${avatarCode} kodu giyildi!` : 'Avatar giyildi!');
       } catch (e) { showToast(e.message || 'Giyilemedi', false); }
     } else if (slotOrFlag && itemId) {
       const next = { ...myEquipped, [slotOrFlag]: itemId };
@@ -1065,7 +1082,7 @@ export default function Room() {
       if (itemSlot && itemId) updatedEquipped[itemSlot] = itemId;
     } else if (addToWardrobePayload.type === 'avatar') {
       try {
-        const resolved = await resolveAvatarCode(addToWardrobePayload.avatarCode, bpSlugMap);
+        const resolved = addToWardrobePayload.snapshot || await resolveAvatarCode(addToWardrobePayload.avatarCode, bpSlugMap);
         updatedEquipped = { ...DEFAULT_EQUIPPED, ...resolved };
       } catch (e) { showToast(e.message || 'Kod çözülemedi', false); return; }
     }
@@ -1098,11 +1115,12 @@ export default function Room() {
 
   const handleApplyWardrobe = useCallback((w) => {
     setActiveWardrobeId(w.id);
+    updateDoc(doc(db, 'users', user.uid), { activeWardrobeId: w.id }).catch(() => {});
     const next = { ...(w.equippedItems || {}) };
     setMyEquipped(next);
     writeMyEquipped(next);
     showToast(`${w.name || 'Gardrop'} seçildi — düzenlenmeye hazır`);
-  }, [writeMyEquipped, showToast]);
+  }, [user?.uid, writeMyEquipped, showToast]);
 
   /* ── Oda oluştur/katıl/ayrıl ── */
 
@@ -1471,6 +1489,8 @@ export default function Room() {
         {/* SOHBET SEKMESİ */}
         {tab === 'chat' && (
           <ChatTab
+            showTip={tipClosedFor !== activeRoomId}
+            onCloseTip={() => setTipClosedFor(activeRoomId)}
             roomId={activeRoomId}
             myUid={user?.uid}
             myName={myName}

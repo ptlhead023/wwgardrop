@@ -93,7 +93,7 @@ export async function touchLogin(id) {
 // ── Yeni hesap şablonu ────────────────────────────────────────
 export function newUserData(extra) {
   return {
-    displayName: null, coins: 50, friendSlots: 3, friends: [],
+    displayName: null, coins: 1000, friendSlots: 3, friends: [],
     isAnonymous: false, isBanned: false, isAdmin: false, fingerprint: null,
     ipv4: null, ipv6: null,
     createdAt: serverTimestamp(), lastLoginAt: serverTimestamp(),

@@ -5,7 +5,7 @@
 import { doc, collection, addDoc, serverTimestamp, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
 
-const GAME_LABEL = { tictactoe: 'XOX', memory: 'Hafıza', chess: 'Satranç' };
+const GAME_LABEL = { tictactoe: 'XOX', memory: 'Hafıza', chess: 'Satranç', rps: 'Taş Kağıt Makas', battleship: 'Amiral Battı' };
 
 export function systemMessage(roomId, text) {
   return addDoc(collection(db, 'game_rooms', roomId, 'messages'), {

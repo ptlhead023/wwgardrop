@@ -27,7 +27,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
 
   // Dış istekler (Firebase, WW API, IP servisi…) ve Firebase auth yolları önbelleğe alınmaz
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/__/')) return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/__/') || url.pathname === '/catalog.json') return;
 
   // Navigasyon (sayfa yükleme) — network first, fallback to index.html
   if (e.request.mode === 'navigate') {

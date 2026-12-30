@@ -84,3 +84,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid #a78bfa; outline-
   .mem-board { max-width: 74dvh !important; }
   .chess-w { max-width: 64dvh !important; }
 }
+
+/* ── Item ızgarası ── */
+.ib-card { position: relative; aspect-ratio: 1; border: 2px solid; border-radius: 10px; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; min-width: 0; }
+.ib-fav { position: absolute; top: 1px; left: 4px; color: #fbbf24; font-size: 11px; pointer-events: none; }
+.ib-actions { position: absolute; inset: auto 0 0 0; display: none; justify-content: center; gap: 2px; background: rgba(0,0,0,0.75); }
+.ib-actions button { flex: 1; border: none; background: none; color: #fbbf24; font-size: 14px; padding: 3px 0; cursor: pointer; }
+.ib-card.open .ib-actions { display: flex; }
+@media (hover: hover) { .ib-card:hover .ib-actions { display: flex; } }
+@media (min-width: 900px) { .slot-bar { flex-wrap: wrap; overflow-x: visible !important; } }

@@ -5,7 +5,7 @@
  * DB adı: 'ww-items', version: 2
  */
 
-import { wwFetch } from './wwApi';
+import { fetchCatalog } from './catalog';
 
 const DB_NAME    = 'ww-items';
 const DB_VERSION = 2;
@@ -70,17 +70,11 @@ async function idbSetMeta(key, value) {
   });
 }
 
-async function fetchFromAPI(endpoint) {
-  const r = await wwFetch(endpoint);
-  if (!r.ok) throw new Error(`API ${r.status}: ${endpoint}`);
-  return r.json();
-}
-
 /**
  * Ana yükleme fonksiyonu.
  * remoteVersion: Firestore'dan gelen admin/config.itemsVersion string'i.
  * Eğer localVersion === remoteVersion ise IndexedDB'den yükler, API çağrısı yapmaz.
- * Farklıysa WW API'den çeker, IndexedDB'ye yazar, versiyonu günceller.
+ * Farklıysa Firestore kataloğundan çeker, IndexedDB'ye yazar, versiyonu günceller.
  */
 export async function loadItems(onProgress = () => {}, remoteVersion = null) {
   try {
@@ -103,14 +97,10 @@ export async function loadItems(onProgress = () => {}, remoteVersion = null) {
       }
     }
 
-    onProgress(10, 'Avatar itemleri indiriliyor…');
-    const avatarItems = await fetchFromAPI('/items/avatarItems');
-
-    onProgress(50, 'Body paint verileri indiriliyor…');
-    const bodyPaints  = await fetchFromAPI('/items/bodyPaints');
-
-    onProgress(70, 'Background verileri indiriliyor…');
-    const backgrounds = await fetchFromAPI('/items/backgrounds');
+    onProgress(10, 'Katalog indiriliyor…');
+    const catalog = await fetchCatalog();
+    if (!catalog?.avatarItems?.length) throw new Error('Item kataloğu henüz yüklenmedi (Admin → Ayarlar → Item JSON yükle).');
+    const { avatarItems, bodyPaints = [], backgrounds = [] } = catalog;
 
     onProgress(85, 'Cache\'e kaydediliyor…');
     await Promise.all([
@@ -143,7 +133,7 @@ export async function loadItems(onProgress = () => {}, remoteVersion = null) {
 }
 
 /**
- * Cache'i zorla yenile (versiyonu sıfırlar, API'den çeker)
+ * Cache'i zorla yenile (versiyonu sıfırlar, katalogdan çeker)
  */
 export async function forceRefresh(onProgress = () => {}, remoteVersion = null) {
   await idbSetMeta('itemsVersion', null);
