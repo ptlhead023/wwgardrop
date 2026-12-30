@@ -5,6 +5,7 @@
  * DB adı: 'ww-items', version: 2
  */
 
+import { setStarterPools } from './utils';
 import { fetchCatalog } from './catalog';
 
 const DB_NAME    = 'ww-items';
@@ -77,6 +78,12 @@ async function idbSetMeta(key, value) {
  * Farklıysa Firestore kataloğundan çeker, IndexedDB'ye yazar, versiyonu günceller.
  */
 export async function loadItems(onProgress = () => {}, remoteVersion = null) {
+  const res = await readItems(onProgress, remoteVersion);
+  setStarterPools(res.avatarItems);
+  return res;
+}
+
+async function readItems(onProgress, remoteVersion) {
   try {
     const localVersion = await idbGetMeta('itemsVersion');
 

@@ -36,3 +36,17 @@ export async function fetchSets() {
   const snap = await getDoc(doc(db, 'catalog', 'sets'));
   return snap.exists() ? snap.data().sets || [] : [];
 }
+
+// Item renkleri (tools/renk_cikar.py çıktısı): { itemId: "12 karakter" }
+export async function publishColors(file) {
+  const map = JSON.parse(await file.text());
+  const ok = Object.entries(map).filter(([, v]) => /^[0-9a-z]{12}$/.test(v));
+  if (!ok.length) throw new Error('Geçersiz renk dosyası');
+  await setDoc(doc(db, 'catalog', 'colors'), { data: JSON.stringify(Object.fromEntries(ok)), updatedAt: serverTimestamp() });
+  return ok.length;
+}
+
+export async function fetchColors() {
+  const snap = await getDoc(doc(db, 'catalog', 'colors'));
+  return snap.exists() ? JSON.parse(snap.data().data || '{}') : {};
+}

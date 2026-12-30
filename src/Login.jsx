@@ -187,7 +187,11 @@ export default function Login({ config, externalError, clearExternalError }) {
     try {
       await signInWithPopup(auth, provider);
     } catch (e) {
-      if (e.code !== 'auth/popup-closed-by-user') setError('Google girişi başarısız. Tekrar deneyin.');
+      if (e.code !== 'auth/popup-closed-by-user') {
+        setError(e.code === 'auth/unauthorized-domain'
+          ? 'Bu site adresinden Google girişine henüz izin verilmemiş (auth/unauthorized-domain).'
+          : `Google girişi başarısız. Tekrar deneyin. (${e.code || 'bilinmeyen hata'})`);
+      }
       setBusy(false);
     }
   };
@@ -238,7 +242,7 @@ export default function Login({ config, externalError, clearExternalError }) {
         </section>
 
         <footer className="lg-footer">
-          Hiçbir hesabının şifresi istenmez. Uygulama test aşamasındadır; WW ile kayıt olurken uygulamayı arka plana al, tamamen kapatma.
+          Hiçbir hesabının şifresi istenmez. Uygulama test aşamasındadır; WW ile kayıt olurken uygulamayı arka plana al, tamamen kapatma. · v6
         </footer>
       </main>
     </div>

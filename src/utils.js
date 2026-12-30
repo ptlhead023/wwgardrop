@@ -237,6 +237,28 @@ export const DEFAULT_EQUIPPED = {
   badgeId:             null,
 };
 
+// ── Başlangıç görünümü: rastgele common kıyafet, saç, göz ────
+let STARTER_ITEMS = [];
+export const setStarterPools = (items) => {
+  STARTER_ITEMS = (items || []).filter((x) => x.rarity === 'COMMON' && ['SHIRT', 'HAIR', 'EYES'].includes(x.type));
+};
+export function randomStarter() {
+  const gender = Math.random() < 0.5 ? 'MALE' : 'FEMALE';
+  const pick = (type) => {
+    const all = STARTER_ITEMS.filter((x) => x.type === type);
+    const same = all.filter((x) => !x.gender || x.gender === gender);
+    const pool = same.length ? same : all;
+    return pool.length ? pool[Math.floor(Math.random() * pool.length)].id : null;
+  };
+  return {
+    ...DEFAULT_EQUIPPED,
+    avatarClothesBodyId: pick('SHIRT') || DEFAULT_EQUIPPED.avatarClothesBodyId,
+    avatarEyesId: pick('EYES') || DEFAULT_EQUIPPED.avatarEyesId,
+    avatarHairId: pick('HAIR'),
+    avatarLegsId: null,
+  };
+}
+
 // SLOTS — sıralı slot tanımları
 // graveSlot ayrı tutuldu: mezar seçilince önizleme modu değişiyor
 export const SLOTS = [

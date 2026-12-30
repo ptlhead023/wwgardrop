@@ -4,7 +4,7 @@ import { db } from './firebase';
 import { useAuth } from './App';
 import { loadItems } from './ItemCache';
 import AvatarRender from './AvatarRender';
-import { buildSlugMap, DEFAULT_EQUIPPED } from './utils';
+import { buildSlugMap, DEFAULT_EQUIPPED, randomStarter } from './utils';
 
 const btn = { padding: '9px 0', borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.04)', color: '#cbd5e1', fontSize: 12, fontWeight: 700, cursor: 'pointer' };
 const primary = { ...btn, border: 'none', background: 'linear-gradient(135deg,#7c3aed,#a855f7)', color: '#fff' };
@@ -42,7 +42,7 @@ export default function Wardrobes({ onEdit }) {
     if (list.length >= slots) return setMsg('Gardrop slotların dolu. Marketten yeni slot alabilirsin.');
     const w = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: `Gardrop ${list.length + 1}`,
-      tags: [], equippedItems: { ...DEFAULT_EQUIPPED, ...(userDoc?.equippedItems || {}) }, createdAt: Date.now(), order: list.length,
+      tags: [], equippedItems: randomStarter(), createdAt: Date.now(), order: list.length,
     };
     write({ wardrobes: [...list, w] });
   };

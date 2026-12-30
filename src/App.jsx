@@ -1,3 +1,5 @@
+import { loadItems } from './ItemCache';
+import { randomStarter } from './utils';
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
@@ -324,6 +326,18 @@ export default function App() {
       if (data.equippedItems) lsSetEquipped(data.equippedItems);
     }
   }, [authUser]);
+
+  // Hiç kıyafeti/gözü olmayan (yeni) hesaplara rastgele common başlangıç görünümü ver
+  const starterFor = useRef(null);
+  useEffect(() => {
+    if (!authUser || !userDoc || userDoc.id !== authUser.uid) return;
+    const eq = userDoc.equippedItems;
+    if (eq?.avatarClothesBodyId || eq?.avatarEyesId || starterFor.current === authUser.uid) return;
+    starterFor.current = authUser.uid;
+    loadItems(() => {}, itemsVersion)
+      .then(() => setDoc(doc(db, 'users', authUser.uid), { equippedItems: randomStarter() }, { merge: true }))
+      .catch(() => { starterFor.current = null; });
+  }, [authUser, userDoc, itemsVersion]);
 
   const saveUsername = async (name) => {
     await setDoc(doc(db, 'users', authUser.uid), { displayName: name }, { merge: true });

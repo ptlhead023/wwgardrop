@@ -3,6 +3,8 @@ import { doc, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { useAuth } from './App';
 import AvatarRender from './AvatarRender';
+import GraveSwap from './GraveSwap';
+import HistoryBar from './HistoryBar';
 import ItemBrowser from './ItemBrowser';
 import SetsPanel from './SetsPanel';
 import RandomStudio from './RandomStudio';
@@ -11,7 +13,7 @@ import { useItemStats } from './itemStats';
 import { hasWwKey, NO_KEY_MESSAGE } from './wwApi';
 import { loadItems, forceRefresh, getCacheMeta } from './ItemCache';
 import {
-  DEFAULT_EQUIPPED, DEFAULT_WW_CODE, SKIN_COLORS, SKIN_COLOR_HEX,
+  DEFAULT_EQUIPPED, randomStarter, DEFAULT_WW_CODE, SKIN_COLORS, SKIN_COLOR_HEX,
   SLOTS, RARITY_COLOR, ALL_SLOTS, BADGE_SLOT, LEGS_SLOT,
   buildSlugMap, buildBodyPaintSlugMap, buildBodyPaintIdMap, groupItemsByType,
   slugFromImageUrl, getThumbnailUrl,
@@ -471,7 +473,7 @@ function EditNameModal({ open, onClose, wardrobe, onSave, allTags }) {
 // ─────────────────────────────────────────────────────────────
 // Editör (tek gardrop için)
 // ─────────────────────────────────────────────────────────────
-export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, bpIdMap, typeGroups, backgrounds, itemsVersion, user, isFav, toggleFav, getFavIds, roomMode, onSuggestToOther, otherUid, onEquippedChange, onOutfitSetsOpen, onSwipeLeftToChat, onShareItemToChat, onShareAvatarToRoom, initialSlot, onInitialSlotConsumed, onBgChange }) {
+export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, bpIdMap, typeGroups, backgrounds, itemsVersion, user, isFav, toggleFav, getFavIds, roomMode, onSuggestToOther, otherUid, onEquippedChange, onOutfitSetsOpen, onSwipeLeftToChat, onShareItemToChat, onShareAvatarToRoom, initialSlot, onInitialSlotConsumed, onBgChange, onGraveModeChange }) {
   const [equipped,  setEquippedRaw] = useState({ ...DEFAULT_EQUIPPED, ...wardrobe.equippedItems });
   const [hist,      setHist]        = useState([{ ...DEFAULT_EQUIPPED, ...wardrobe.equippedItems }]);
   const [histIdx,   setHistIdx]     = useState(0);
@@ -555,6 +557,11 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
   const stats = useItemStats(user?.uid);
   const isGrave = activeSlot === 'GRAVE';
   const isSkin  = activeSlot === 'SKIN';
+  const graveMode = isGrave && (bottomTab === 'items' || bottomTab === 'detail');
+  useEffect(() => {
+    onGraveModeChange?.(graveMode);
+    return () => onGraveModeChange?.(false);
+  }, [graveMode, onGraveModeChange]);
   const activeSlotDef  = ALL_SLOTS.find(s => s.key === activeSlot) ?? null;
   const activeType     = isGrave ? 'GRAVESTONE' : (activeSlotDef?.type ?? null);
   const activeItems    = activeType ? (typeGroups[activeType] || []) : [];
@@ -582,7 +589,6 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
     : '#0d0d1a';
 
   const avatarSize     = Math.round(Math.min(window.innerHeight * 0.42, 340) * 0.88);
-  const avatarEquipped = { ...equipped, gravestoneId: null };
   const tabLabel       = isGrave ? 'Mezar' : isSkin ? 'Deri' : (activeSlotDef?.label ?? 'İtem');
 
   return (
@@ -599,10 +605,6 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
             style={{ padding:'5px 12px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.15)', color:'#e2e8f0', fontSize:11, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', gap:5 }}>
             ← Geri {dirty && <span style={{ fontSize:9, color:'#4ade80' }}>●</span>}
           </button>
-          <button onClick={undo} disabled={histIdx<=0}
-            style={{ padding:'4px 10px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.12)', color:histIdx<=0?'#1e293b':'#94a3b8', fontSize:15, cursor:histIdx<=0?'default':'pointer' }}>↩</button>
-          <button onClick={redo} disabled={histIdx>=hist.length-1}
-            style={{ padding:'4px 10px', borderRadius:18, background:'rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.12)', color:histIdx>=hist.length-1?'#1e293b':'#94a3b8', fontSize:15, cursor:histIdx>=hist.length-1?'default':'pointer' }}>↪</button>
         </div>
         <div style={{ position:'absolute', top:10, right:10, display:'flex', gap:6, zIndex:20, alignItems:'center' }}>
           <button onClick={() => { setBgMode(m => m==='night'?'day':'night'); setBgErr(false); }}
@@ -610,16 +612,15 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
             {bgMode==='night'?'🌙':'☀️'}
           </button>
         </div>
+        <HistoryBar canUndo={histIdx>0} canRedo={histIdx<hist.length-1} onUndo={undo} onRedo={redo} onReset={() => setEquipped(randomStarter())}
+          style={{ position:'absolute', top:48, left:10, zIndex:20 }} />
         <div style={{ position:'absolute', top:10, left:'50%', transform:'translateX(-50%)', zIndex:20 }}>
           <p style={{ fontSize:11, fontWeight:700, color:'rgba(255,255,255,0.5)', textAlign:'center', whiteSpace:'nowrap' }}>
             {wardrobe.name || `Gardrop`}
           </p>
         </div>
         <div className="stage-avatar" style={{ position:'absolute', bottom:0, left:'50%', transform:'translateX(-50%)', zIndex:10 }}>
-          {isGrave
-            ? <AvatarRender equippedItems={equipped} slugMap={slugMap} size={avatarSize} onlyGrave />
-            : <AvatarRender equippedItems={avatarEquipped} slugMap={slugMap} size={avatarSize} />
-          }
+          <GraveSwap equippedItems={equipped} slugMap={slugMap} size={avatarSize} grave={graveMode} />
         </div>
       </div>
       )}
@@ -791,7 +792,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
           <>
             <button onClick={() => setRandomOpen(true)} style={{ margin:'8px 12px 0', padding:'9px 0', flexShrink:0, borderRadius:10, border:'1px solid rgba(124,58,237,0.5)', background:'rgba(124,58,237,0.12)', color:'#a78bfa', fontWeight:700, fontSize:12, cursor:'pointer' }}>🎲 Kombin Stüdyosu</button>
             <SetsPanel user={user} equipped={equipped} setEquipped={setEquipped} slugMap={slugMap} />
-            <RandomStudio open={randomOpen} onClose={() => setRandomOpen(false)} equipped={equipped} setEquipped={setEquipped} typeGroups={typeGroups} slugMap={slugMap} user={user} getFavIds={getFavIds} stats={stats} />
+            <RandomStudio open={randomOpen} onClose={() => setRandomOpen(false)} equipped={equipped} setEquipped={setEquipped} typeGroups={typeGroups} slugMap={slugMap} bpSlugMap={bpSlugMap} user={user} getFavIds={getFavIds} stats={stats} />
           </>
         )}
         {bottomTab === 'code'    && <CodePanel equipped={equipped} setEquipped={setEquipped} bpSlugMap={bpSlugMap} bpIdMap={bpIdMap} />}
@@ -908,7 +909,7 @@ export default function Wardrobe({ onEquippedChange, initialEquipped, userDoc, c
       id:           genId(),
       name:         '',
       tags:         [],
-      equippedItems: { ...DEFAULT_EQUIPPED },
+      equippedItems: randomStarter(),
       createdAt:    Date.now(),
       order:        wardrobes.length,
     };

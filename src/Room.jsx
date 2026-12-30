@@ -11,10 +11,11 @@ import { WardrobeEditor, useFavorites } from './Wardrobe';
 import { loadItems } from './ItemCache';
 import { hasWwKey } from './wwApi';
 import RoomStageAvatar from './RoomStageAvatar';
+import HistoryBar from './HistoryBar';
 import {
   buildSlugMap, buildBodyPaintSlugMap, buildBodyPaintIdMap,
   groupItemsByType, getThumbnailUrl,
-  DEFAULT_EQUIPPED, generateShareCode, resolveAvatarCode,
+  DEFAULT_EQUIPPED, randomStarter, generateShareCode, resolveAvatarCode,
   SLOTS,
 } from './utils';
 
@@ -719,10 +720,11 @@ export default function Room() {
 
   useEffect(() => {
     if (equippedInitRef.current) return;
-    if (userDoc?.equippedItems) { setMyEquipped({ ...DEFAULT_EQUIPPED, ...userDoc.equippedItems }); equippedInitRef.current = true; }
+    if (userDoc?.equippedItems) { setMyEquipped({ ...DEFAULT_EQUIPPED, ...userDoc.equippedItems }); equippedInitRef.current = !!(userDoc.equippedItems.avatarEyesId || userDoc.equippedItems.avatarClothesBodyId); }
   }, [userDoc?.equippedItems]);
 
   const [otherOnline, setOtherOnline] = useState(false);
+  const [graveMode, setGraveMode] = useState(false);
   const [tab, setTab] = useState('items');
   const tabRef = useRef('items');
   const setTabAndRef = useCallback(t => { setTab(t); tabRef.current = t; }, []);
@@ -737,6 +739,8 @@ export default function Room() {
   const equippedSaveTimer = useRef(null);
   const userEquippedSaveTimer = useRef(null); // users/{uid}/equippedItems için ayrı timer
 
+  const myEquippedRef = useRef(myEquipped);
+  myEquippedRef.current = myEquipped;
   const handleMyEquippedChange = useCallback(eq => {
     setMyEquipped(eq);
 
@@ -756,8 +760,8 @@ export default function Room() {
     }, 5000);
 
     /* history */
-    const cur = histRef.current;
-    const idx = histIdxRef.current;
+    const cur = histRef.current.length ? histRef.current : [myEquippedRef.current];
+    const idx = histRef.current.length ? histIdxRef.current : 0;
     const cut = cur.slice(0, idx + 1);
     const next = [...cut, eq].slice(-60);
     histRef.current = next;
@@ -1356,20 +1360,17 @@ export default function Room() {
         {roomBg.bgImageUrl && (
           <img src={roomBg.bgImageUrl} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }} />
         )}
-        <RoomStageAvatar equippedItems={bigEq} slugMap={slugMap} />
+        <RoomStageAvatar equippedItems={focusedSide === 'me' ? myEquipped : otherEq} slugMap={slugMap} grave={graveMode && focusedSide === 'me'} />
         <div style={{ position: 'absolute', top: 8, left: 12, display: 'flex', alignItems: 'center', gap: 5 }}>
           <div style={{ width: 7, height: 7, borderRadius: '50%', background: bigOnline ? '#4ade80' : '#ef4444' }} />
           <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.7)' }}>{bigName}</span>
         </div>
 
-        {/* İleri / Geri butonları */}
+        {/* Geri al / ileri al / sıfırla */}
         {tab === 'items' && (
-          <div style={{ position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 5, zIndex: 20 }}>
-            <button onClick={undo} disabled={!canUndo}
-              style={{ padding: '4px 11px', borderRadius: 10, background: 'rgba(0,0,0,0.55)', border: `1px solid ${canUndo ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.06)'}`, color: canUndo ? '#e2e8f0' : '#1e293b', fontSize: 15, cursor: canUndo ? 'pointer' : 'default' }}>↩</button>
-            <button onClick={redo} disabled={!canRedo}
-              style={{ padding: '4px 11px', borderRadius: 10, background: 'rgba(0,0,0,0.55)', border: `1px solid ${canRedo ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.06)'}`, color: canRedo ? '#e2e8f0' : '#1e293b', fontSize: 15, cursor: canRedo ? 'pointer' : 'default' }}>↪</button>
-          </div>
+          <HistoryBar canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
+            onReset={() => handleMyEquippedChange(randomStarter())}
+            style={{ position: 'absolute', top: 6, left: '50%', transform: 'translateX(-50%)', zIndex: 20 }} />
         )}
 
         {showBubbles && <MessageBubble message={latestMsg} senderName={bubbleSenderName} />}
@@ -1428,6 +1429,7 @@ export default function Room() {
                 wardrobe={{ id: activeWardrobeId || 'room', name: '', equippedItems: myEquipped }}
                 onBack={() => { }} onSave={() => { }}
                 onEquippedChange={handleMyEquippedChange}
+                onGraveModeChange={setGraveMode}
                 slugMap={slugMap} bpSlugMap={bpSlugMap} bpIdMap={bpIdMap}
                 typeGroups={typeGroups} backgrounds={backgrounds}
                 itemsVersion={itemsVersion} user={user}

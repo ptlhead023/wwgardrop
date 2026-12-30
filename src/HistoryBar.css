@@ -1,0 +1,9 @@
+.hb{display:flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:rgba(10,10,20,.72);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(10px);box-shadow:0 6px 18px rgba(0,0,0,.35);white-space:nowrap}
+.hb button{display:flex;align-items:center;justify-content:center;gap:5px;height:30px;min-width:32px;padding:0 7px;border:none;border-radius:999px;background:transparent;color:#e2e8f0;cursor:pointer;font:inherit;font-size:11px;font-weight:700;transition:background .15s,transform .1s,color .15s}
+.hb button:hover:not(:disabled){background:rgba(167,139,250,.24)}
+.hb button:active:not(:disabled){transform:scale(.9)}
+.hb button:disabled{color:rgba(255,255,255,.22);cursor:default}
+.hb i{width:1px;height:18px;background:rgba(255,255,255,.14);margin:0 2px}
+.hb .hb-reset{color:#fda4af}
+.hb .hb-reset.armed{background:#e11d48;color:#fff}
+@media (max-width:420px){.hb .hb-reset:not(.armed) span{display:none}}

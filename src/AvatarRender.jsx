@@ -65,9 +65,22 @@ function AvatarLayer({ url, zIndex, isBadge }) {
  * 10 MASK
  * 11 HAT
  * 12 FRONT
- * 13 GRAVESTONE
+ * (mezar taşı yalnızca onlyGrave ile çizilir)
  * 14 BADGE
  */
+/** Bacak görselinin yüksekliği (750 birimlik tuvalde); yoksa 0 */
+function useLegsLift(url) {
+  const [lift, setLift] = useState({ url: null, h: 0 });
+  useEffect(() => {
+    if (!url) return;
+    const img = new Image();
+    img.onload = () => setLift({ url, h: normalize3x(img.naturalHeight) / 750 });
+    img.src = url;
+    return () => { img.onload = null; };
+  }, [url]);
+  return url && lift.url === url ? lift.h : 0;
+}
+
 export default function AvatarRender({
   equippedItems = {},
   slugMap       = {},
@@ -92,6 +105,9 @@ export default function AvatarRender({
   } = equippedItems;
 
   const itemUrl = (id) => id ? getRenderUrl(slugMap[id] ?? id) : null;
+
+  const legsUrl = itemUrl(avatarLegsId);
+  const lift = Math.round(useLegsLift(legsUrl) * size);
 
   if (onlyGrave) {
     const graveUrl = itemUrl(gravestoneId);
@@ -120,7 +136,6 @@ export default function AvatarRender({
   const layers = [
     { url: itemUrl(avatarBackId),                  zi: 1  },
     { url: getSkinUrl('body', bodyPaintSlug),      zi: 2  },
-    { url: itemUrl(avatarLegsId),                   zi: 2  },
     { url: itemUrl(avatarClothesBodyId),            zi: 3  },
     { url: getSkinUrl('head', bodyPaintSlug),      zi: 4  },
     showSkinMouth
@@ -133,7 +148,6 @@ export default function AvatarRender({
     { url: itemUrl(avatarGlassesId),                zi: 10 }, // gözlük maskenin önünde
     { url: itemUrl(avatarHatId),                    zi: 11 },
     { url: itemUrl(avatarFrontId),                  zi: 12 },
-    { url: itemUrl(gravestoneId),                   zi: 13 },
   ].filter(Boolean);
 
   const badgeUrl = itemUrl(badgeId);
@@ -146,9 +160,14 @@ export default function AvatarRender({
       flexShrink: 0,
       overflow: 'visible',
     }}>
-      {layers.map((l, i) =>
-        l.url ? <AvatarLayer key={`${i}__${l.url}`} url={l.url} zIndex={l.zi} /> : null
-      )}
+      {/* sıra: arka plan parçası → bacaklar → gövde; arka ve gövde bacak boyu kadar yükselir */}
+      {[layers.filter((l) => l.zi === 1), null, layers.filter((l) => l.zi > 1)].map((group, g) => group === null
+        ? legsUrl && <AvatarLayer key={`legs__${legsUrl}`} url={legsUrl} zIndex={0} />
+        : (
+          <div key={g} style={{ position: 'absolute', inset: 0, transform: `translateY(${-lift}px)`, transition: 'transform .4s cubic-bezier(.3,1.4,.6,1)' }}>
+            {group.map((l) => (l.url ? <AvatarLayer key={`${l.zi}__${l.url}`} url={l.url} zIndex={l.zi} /> : null))}
+          </div>
+        ))}
       {badgeUrl && <AvatarLayer key={`badge__${badgeUrl}`} url={badgeUrl} zIndex={14} isBadge />}
     </div>
   );

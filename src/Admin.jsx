@@ -1,5 +1,5 @@
 import useMedia from './useMedia';
-import { publishCatalog, publishSets } from './catalog';
+import { publishCatalog, publishSets, publishColors } from './catalog';
 import { useState, useEffect, useCallback } from 'react';
 import {
   collection, query, orderBy, limit, getDocs,
@@ -1150,6 +1150,17 @@ function SettingsTab() {
               const r = await publishCatalog(file);
               window.alert(`${r.count} item yayınlandı (${Math.round(r.size / 1024)} KB)\nSürüm: ${r.version}`);
             } catch (err) { window.alert(err.message); }
+            input.value = '';
+          }} />
+        </label>
+        <label style={{ display: 'block', margin: '8px 0', color: '#a78bfa', fontSize: 13 }}>
+          Renk JSON yükle (tools/renk_cikar.py){' '}
+          <input type="file" accept=".json,application/json" onChange={async (e) => {
+            const input = e.target;
+            const file = input.files[0];
+            if (!file) return;
+            try { window.alert(`${await publishColors(file)} item rengi yayınlandı`); }
+            catch (err) { window.alert(err.message); }
             input.value = '';
           }} />
         </label>

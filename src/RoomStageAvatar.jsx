@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import AvatarRender from './AvatarRender';
+import GraveSwap from './GraveSwap';
 
 /** Sahnenin zeminine oturan, sahne boyutuna göre büyüyen avatar */
-export default function RoomStageAvatar({ equippedItems, slugMap }) {
+export default function RoomStageAvatar({ equippedItems, slugMap, grave = false }) {
   const ref = useRef(null);
   const [size, setSize] = useState(168);
   useEffect(() => {
@@ -16,7 +16,7 @@ export default function RoomStageAvatar({ equippedItems, slugMap }) {
   }, []);
   return (
     <div ref={ref} className="stage-avatar" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-      <AvatarRender equippedItems={equippedItems} slugMap={slugMap} size={size} />
+      <GraveSwap equippedItems={equippedItems} slugMap={slugMap} size={size} grave={grave} />
     </div>
   );
 }
