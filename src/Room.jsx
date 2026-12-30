@@ -763,7 +763,7 @@ export default function Room() {
     const cur = histRef.current.length ? histRef.current : [myEquippedRef.current];
     const idx = histRef.current.length ? histIdxRef.current : 0;
     const cut = cur.slice(0, idx + 1);
-    const next = [...cut, eq].slice(-60);
+    const next = [...cut, eq].slice(-500);
     histRef.current = next;
     histIdxRef.current = next.length - 1;
     setHist(next);

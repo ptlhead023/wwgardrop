@@ -50,7 +50,19 @@ export function colorScore(id, weights) {
   return Math.min(1, sum);
 }
 
-function analyze(url) {
+let viaProxy = false;
+const proxied = (url) => `https://wsrv.nl/?url=${encodeURIComponent(url.replace(/^https?:\/\//, ''))}&w=40&h=40&output=png`;
+async function analyze(url) {
+  if (!viaProxy) {
+    const direct = await readPixels(`${url}?cc=1`);
+    if (direct) return direct;
+  }
+  const code = await readPixels(proxied(url));
+  if (code) viaProxy = true;
+  return code;
+}
+
+function readPixels(src) {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -74,7 +86,7 @@ function analyze(url) {
         done(total ? n.map((x) => Math.round((x / total) * 35).toString(36)).join('') : null);
       } catch { done(null); } // CORS izni yoksa okunamaz
     };
-    img.src = `${url}?cc=1`; // normal yüklemeyle aynı tarayıcı önbelleğini paylaşmasın
+    img.src = src; // normal yüklemeyle aynı tarayıcı önbelleğini paylaşmasın
   });
 }
 

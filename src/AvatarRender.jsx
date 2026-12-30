@@ -107,7 +107,7 @@ export default function AvatarRender({
   const itemUrl = (id) => id ? getRenderUrl(slugMap[id] ?? id) : null;
 
   const legsUrl = itemUrl(avatarLegsId);
-  const lift = Math.round(useLegsLift(legsUrl) * size);
+  const lift = Math.round(useLegsLift(legsUrl) * size * 0.85);
 
   if (onlyGrave) {
     const graveUrl = itemUrl(gravestoneId);
