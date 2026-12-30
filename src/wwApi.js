@@ -8,7 +8,7 @@ let current = { key: '', base: DEFAULT_WW_API_BASE };
 
 /** Admin panelinden anahtar girilmiş mi? */
 export const hasWwKey = () => !!current.key;
-export const NO_KEY_MESSAGE = 'Bu özellik şu an kapalı: WW API anahtarı tanımlı değil.';
+export const NO_KEY_MESSAGE = 'Bu özellik şu an kullanılamıyor.';
 
 /** "Bot xxx" şeklinde yapıştırılan anahtarı temizler */
 export const cleanApiKey = (k) => (k || '').trim().replace(/^Bot\s+/i, '');

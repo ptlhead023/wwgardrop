@@ -103,7 +103,8 @@ export default function Home() {
   const [gameRoomsLoading, setGameRoomsLoading] = useState(true);
   const [searchQuery, setSearchQuery]         = useState('');
   const [gameSearchQuery, setGameSearchQuery] = useState('');
-  const [createModal, setCreateModal]         = useState(false);
+  const [createModal, setCreateModal]         = useState(() => sessionStorage.getItem('ww_open_create') === '1');
+  useEffect(() => { sessionStorage.removeItem('ww_open_create'); }, []);
   const [createGameModal, setCreateGameModal] = useState(false);
   const [pwModal, setPwModal]                 = useState(null);
   const [gamePwModal, setGamePwModal]         = useState(null);

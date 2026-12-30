@@ -10,6 +10,7 @@ import AvatarRender from './AvatarRender';
 import { WardrobeEditor, useFavorites } from './Wardrobe';
 import { loadItems } from './ItemCache';
 import { hasWwKey } from './wwApi';
+import RoomStageAvatar from './RoomStageAvatar';
 import {
   buildSlugMap, buildBodyPaintSlugMap, buildBodyPaintIdMap,
   groupItemsByType, getThumbnailUrl,
@@ -683,6 +684,8 @@ export default function Room() {
   const [bpIdMap, setBpIdMap] = useState({});
   const [backgrounds, setBackgrounds] = useState([]);
   const [itemsReady, setItemsReady] = useState(false);
+  const [itemsError, setItemsError] = useState(false);
+  const [itemsTry, setItemsTry] = useState(0);
 
   // ww_join_room varsa henüz ww_room yoktur — activeRoomId'yi hemen set et ki loading ekranı görünsün
   const [activeRoomId, setActiveRoomId] = useState(() => {
@@ -837,8 +840,9 @@ export default function Room() {
       setTypeGroups(groupItemsByType(avatarItems));
       setBackgrounds(bgs || []);
       setItemsReady(true);
-    }).catch(() => { });
-  }, [itemsVersion]);
+      setItemsError(false);
+    }).catch(() => setItemsError(true));
+  }, [itemsVersion, itemsTry]);
 
   /* ── Oda verisi ── */
   const roomConfirmedRef = useRef(false); // en az 1 kez owner/participant olarak doğrulandık mı
@@ -1281,6 +1285,10 @@ export default function Room() {
     setActiveRoomId(null); setRoomData(null); setView(VIEWS.HOME);
   }, [activeRoomId, user?.uid, myName, setView, VIEWS, cleanupEquipped]);
 
+  useEffect(() => {
+    if (!activeRoomId && !sessionStorage.getItem('ww_room') && !sessionStorage.getItem('ww_join_room')) setView(VIEWS.HOME);
+  }, [activeRoomId, setView, VIEWS]);
+
   // activeRoomId var ama roomData henüz yüklenmediyse loading göster (karanlık ekran önleme)
   if (activeRoomId && !roomData) {
     return (
@@ -1348,9 +1356,7 @@ export default function Room() {
         {roomBg.bgImageUrl && (
           <img src={roomBg.bgImageUrl} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }} />
         )}
-        <div className="stage-avatar" className="sheet" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-          <AvatarRender equippedItems={bigEq} slugMap={slugMap} size={168} />
-        </div>
+        <RoomStageAvatar equippedItems={bigEq} slugMap={slugMap} />
         <div style={{ position: 'absolute', top: 8, left: 12, display: 'flex', alignItems: 'center', gap: 5 }}>
           <div style={{ width: 7, height: 7, borderRadius: '50%', background: bigOnline ? '#4ade80' : '#ef4444' }} />
           <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.7)' }}>{bigName}</span>
@@ -1406,7 +1412,12 @@ export default function Room() {
         {/* İTEM SEKMESİ */}
         {tab === 'items' && (
           <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            {!itemsReady ? (
+            {!itemsReady && itemsError ? (
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, color: '#94a3b8', fontSize: 13 }}>
+                Itemler şu an yüklenemiyor.
+                <button onClick={() => { setItemsError(false); setItemsTry(n => n + 1); }} style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: '#7c3aed', color: '#fff', cursor: 'pointer' }}>Tekrar dene</button>
+              </div>
+            ) : !itemsReady ? (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, color: '#334155' }}>
                 <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
                 <div style={{ width: 20, height: 20, borderRadius: '50%', border: '2px solid rgba(124,58,237,0.2)', borderTopColor: '#7c3aed', animation: 'spin 0.8s linear infinite' }} />
@@ -1466,7 +1477,7 @@ export default function Room() {
                       border: `1.5px solid ${isActive ? 'rgba(124,58,237,0.55)' : 'rgba(255,255,255,0.07)'}`,
                       cursor: 'pointer', transition: 'all 0.15s'
                     }}>
-                    <div style={{ width: 52, height: 68, flexShrink: 0, position: 'relative' }}>
+                    <div style={{ width: 56, height: 74, flexShrink: 0, position: 'relative', overflow: 'hidden', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
                       <AvatarRender equippedItems={previewEq} slugMap={slugMap} size={52} />
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>

@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { setWwApiConfig } from './wwApi';
+import { useItemStatsSync } from './itemStats';
 import { getSession, clearSession, openGoogleSession, touchLogin, rememberName } from './session';
 import Login    from './Login';
 import Home     from './Home';
@@ -176,6 +177,7 @@ export default function App() {
 
   const [loginError,   setLoginError]   = useState(null);
   const [config,       setConfig]       = useState(null);
+  useItemStatsSync(userDoc);
 
   const userDocUnsubRef = useRef(null);
   const configRef       = useRef(null);
@@ -374,7 +376,12 @@ export default function App() {
         {view === VIEWS.HOME && userDoc && <LinkHint userDoc={userDoc} onOpen={() => setView(VIEWS.PROFILE)} />}
         {view === VIEWS.HOME      && <Home />}
         {view === VIEWS.PROFILE   && <Profile />}
-        {view === VIEWS.WARDROBES && <Wardrobes onEdit={() => setView(VIEWS.ROOM)} />}
+        {view === VIEWS.WARDROBES && <Wardrobes onEdit={() => {
+          // Odan varsa odaya, yoksa ana sayfadaki oda açma penceresine
+          const roomId = sessionStorage.getItem('ww_room') || userDoc?.activeRoomId;
+          if (roomId) { sessionStorage.setItem('ww_room', roomId); setView(VIEWS.ROOM); }
+          else { sessionStorage.setItem('ww_open_create', '1'); setView(VIEWS.HOME); }
+        }} />}
         {view === VIEWS.SHOP      && <Shop />}
         {view === VIEWS.ADMIN     && <Admin />}
         {view === VIEWS.ROOM      && <Room />}

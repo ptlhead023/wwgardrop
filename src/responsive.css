@@ -68,9 +68,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid #a78bfa; outline-
   .wd-shell > .wd-panel { border-top: none !important; border-left: 1px solid rgba(255,255,255,0.08); min-width: 0; }
   .game-side { display: flex; flex-direction: column; width: clamp(240px, 30%, 380px); border-left: 1px solid rgba(255,255,255,0.08); min-height: 0; }
 }
-@media (min-width: 900px) and (min-height: 600px) {
-  .room-stage > .stage-avatar > * , .wd-stage .stage-avatar > * { transform: scale(1.5); transform-origin: bottom center; }
-}
 @media (min-width: 700px) {
   .thumb-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)) !important; }
 }
@@ -93,3 +90,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid #a78bfa; outline-
 .ib-card.open .ib-actions { display: flex; }
 @media (hover: hover) { .ib-card:hover .ib-actions { display: flex; } }
 @media (min-width: 900px) { .slot-bar { flex-wrap: wrap; overflow-x: visible !important; } }
+.ib-count { position: absolute; top: 1px; right: 3px; font-size: 10px; font-weight: 800; color: #fff; background: rgba(124,58,237,0.85); border-radius: 8px; padding: 0 5px; pointer-events: none; }
+
+@media (max-width:600px){.ib-search-row{flex-wrap:wrap}.ib-search-row input{flex-basis:100%!important}.ib-search-row select{flex:1}}

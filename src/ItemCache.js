@@ -99,7 +99,7 @@ export async function loadItems(onProgress = () => {}, remoteVersion = null) {
 
     onProgress(10, 'Katalog indiriliyor…');
     const catalog = await fetchCatalog();
-    if (!catalog?.avatarItems?.length) throw new Error('Item kataloğu henüz yüklenmedi (Admin → Ayarlar → Item JSON yükle).');
+    if (!catalog?.avatarItems?.length) throw new Error('Itemler şu an yüklenemiyor, biraz sonra tekrar dene.');
     const { avatarItems, bodyPaints = [], backgrounds = [] } = catalog;
 
     onProgress(85, 'Cache\'e kaydediliyor…');

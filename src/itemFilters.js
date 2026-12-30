@@ -19,10 +19,12 @@ export function seriesKey(item) {
 // Fiyata göre sıralamada seçili para birimi; "Tümü"de altın, sonra gem, sonra gül
 const priceOf = (x, cost) => (COST_FIELD[cost] ? x[COST_FIELD[cost]] : x.costInGold || x.costInGems || x.costInRoses) || 0;
 
-export function filterItems(items, f, favIds = []) {
+export function filterItems(items, f, favIds = [], stats = null) {
   const words = f.search.toLowerCase().split(/\s+/).filter(Boolean);
   const favs = new Set(favIds);
+  const counts = f.sort === 'POP_FAV' ? stats?.fav || new Map() : f.sort === 'POP_WORN' ? stats?.worn || new Map() : null;
   const list = items.filter((x) => {
+    if (counts && !counts.get(x.id)) return false;
     if (f.onlyFavs && !favs.has(x.id)) return false;
     if (f.rarity !== 'ALL' && x.rarity !== f.rarity) return false;
     if (f.gender === 'NONE' && x.gender) return false;
@@ -50,5 +52,6 @@ export function filterItems(items, f, favIds = []) {
     COST_ASC: byPrice(1),
     NAME_ASC: byName,
   };
+  if (counts) return list.sort((a, b) => counts.get(b.id) - counts.get(a.id) || sorts.RARITY_DESC(a, b));
   return list.sort(sorts[f.sort] || sorts.RARITY_DESC);
 }

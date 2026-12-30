@@ -70,6 +70,15 @@ const STARS = Array.from({ length: 46 }, (_, i) => ({
   delay: (i % 9) * 0.45,
 }));
 
+const FIREFLIES = Array.from({ length: 14 }, (_, i) => ({
+  left: (i * 41.7 + 6) % 96,
+  bottom: 30 + ((i * 53) % 190),
+  delay: (i % 7) * 0.6,
+  time: 4 + (i % 4),
+}));
+
+const TITLE = 'WW Gardrop';
+
 function greeting() {
   const h = new Date().getHours();
   if (h < 5)  return 'İyi geceler';
@@ -85,6 +94,11 @@ function Scene() {
         <span key={i} className="lg-star" style={{ left: `${s.left}%`, top: `${s.top}%`, width: s.size, height: s.size, animationDelay: `${s.delay}s` }} />
       ))}
       <div className="lg-moon" />
+      <span className="lg-shoot" /><span className="lg-shoot two" />
+      <div className="lg-fog" />
+      {FIREFLIES.map((f, i) => (
+        <span key={`f${i}`} className="lg-firefly" style={{ left: `${f.left}%`, bottom: `${f.bottom}px`, animationDelay: `${f.delay}s`, animationDuration: `${f.time}s` }} />
+      ))}
       <svg className="lg-village" viewBox="0 0 400 110" preserveAspectRatio="xMidYMax slice">
         <path fill="#14112b" d="M0 70 Q60 38 130 62 T270 52 T400 60 V110 H0Z" />
         <path fill="#0a0916" d="M0 110V88l14-30 14 30 10-22 12 24h16V70l18-16 18 16v20h16l12-38 12 38h14V66h8V54l9-14 9 14v12h8v24h20l13-28 13 28h16V74l20-18 20 18v16h14l11-34 11 34 10-20 12 26h24v20Z" />
@@ -187,7 +201,11 @@ export default function Login({ config, externalError, clearExternalError }) {
         <header className="lg-header">
           <div className="lg-logo">🐺</div>
           <p className="lg-hello">{greeting()}{lastName ? `, ${lastName}` : ''}</p>
-          <h1>WW Gardrop</h1>
+          <h1 aria-label={TITLE}>
+            {[...TITLE].map((ch, i) => (
+              <span key={i} aria-hidden="true" className="lg-letter" style={{ animationDelay: `${0.35 + i * 0.06}s` }}>{ch === ' ' ? '\u00a0' : ch}</span>
+            ))}
+          </h1>
           <p className="lg-tagline">Köyün kapısı açık. Kombinini kur, odana gel, arkadaşlarınla takıl.</p>
         </header>
 

@@ -5,7 +5,9 @@ import { useAuth } from './App';
 import AvatarRender from './AvatarRender';
 import ItemBrowser from './ItemBrowser';
 import SetsPanel from './SetsPanel';
+import RandomStudio from './RandomStudio';
 import Thumb from './Thumb';
+import { useItemStats } from './itemStats';
 import { hasWwKey, NO_KEY_MESSAGE } from './wwApi';
 import { loadItems, forceRefresh, getCacheMeta } from './ItemCache';
 import {
@@ -40,7 +42,6 @@ const RARITY_LABEL = { COMMON: 'C', RARE: 'R', EPIC: 'E', LEGENDARY: 'L' };
 
 const NO_REMOVE_SLOTS = new Set(['avatarClothesBodyId', 'avatarEyesId', 'gravestoneId']);
 
-const randItem = (arr) => arr.length ? arr[Math.floor(Math.random() * arr.length)] : null;
 
 function genId() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -112,83 +113,8 @@ function Modal({ open, onClose, title, children, width = 460 }) {
   );
 }
 
-function RandomModal({ open, onClose, onApply, typeGroups }) {
-  const [gender,     setGender]     = useState('ALL');
-  const [rarityPool, setRarityPool] = useState('ALL');
-  const [slots, setSlots] = useState({
-    avatarClothesBodyId:true, avatarEyesId:true, avatarHairId:true,
-    avatarHatId:false, avatarGlassesId:false, avatarMaskId:false,
-    avatarMouthId:false, avatarFrontId:false, avatarBackId:false, gravestoneId:false,
-  });
 
-  const TYPE_MAP = {
-    avatarClothesBodyId:'SHIRT', avatarEyesId:'EYES', avatarHairId:'HAIR',
-    avatarHatId:'HAT', avatarGlassesId:'GLASSES', avatarMaskId:'MASK',
-    avatarMouthId:'MOUTH', avatarFrontId:'FRONT', avatarBackId:'BACK', gravestoneId:'GRAVESTONE',
-  };
-  const LABELS = {
-    avatarClothesBodyId:'👕 Kıyafet', avatarEyesId:'👁 Gözler', avatarHairId:'💇 Saç',
-    avatarHatId:'🧢 Şapka', avatarGlassesId:'🕶 Gözlük', avatarMaskId:'🎭 Maske',
-    avatarMouthId:'👄 Ağız', avatarFrontId:'✨ Ön', avatarBackId:'🌄 Arka', gravestoneId:'🪦 Mezar',
-  };
-
-  const apply = () => {
-    const skinN  = Math.ceil(Math.random() * 8);
-    const result = { avatarLegsId:null, skinColor:skinN, bodyPaintSlug:`skin-${skinN}`, avatarClothesBodyId:null, avatarEyesId:null, avatarHairId:null, avatarHatId:null, avatarGlassesId:null, avatarFrontId:null, avatarBackId:null, avatarMaskId:null, avatarMouthId:null, gravestoneId:null, badgeId:null };
-    for (const [key, enabled] of Object.entries(slots)) {
-      if (!enabled) continue;
-      let pool = typeGroups[TYPE_MAP[key]] || [];
-      if (gender !== 'ALL') pool = pool.filter(x => x.gender === gender || !x.gender);
-      if (rarityPool !== 'ALL') pool = pool.filter(x => x.rarity === rarityPool);
-      if (!pool.length) pool = typeGroups[TYPE_MAP[key]] || [];
-      const picked = randItem(pool);
-      if (picked) result[key] = picked.id;
-    }
-    onApply(result);
-    onClose();
-  };
-
-  const Chip = ({ value, current, onChange, label }) => (
-    <button onClick={() => onChange(value)} style={{ padding:'5px 13px', borderRadius:20, fontSize:12, fontWeight:600, border:`1.5px solid ${current===value?'#7c3aed':'rgba(255,255,255,0.1)'}`, background:current===value?'rgba(124,58,237,0.2)':'rgba(255,255,255,0.04)', color:current===value?'#a78bfa':'#64748b', cursor:'pointer', transition:'all 0.12s' }}>{label}</button>
-  );
-
-  return (
-    <Modal open={open} onClose={onClose} title="🎲 Rastgele Kombinasyon" width={420}>
-      <div style={{ marginBottom:16 }}>
-        <p style={{ fontSize:10, fontWeight:700, color:'#475569', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:8 }}>Cinsiyet</p>
-        <div style={{ display:'flex', gap:6 }}>
-          <Chip value="ALL" current={gender} onChange={setGender} label="Tümü" />
-          <Chip value="MALE" current={gender} onChange={setGender} label="Erkek 👨" />
-          <Chip value="FEMALE" current={gender} onChange={setGender} label="Kadın 👩" />
-        </div>
-      </div>
-      <div style={{ marginBottom:16 }}>
-        <p style={{ fontSize:10, fontWeight:700, color:'#475569', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:8 }}>Nadirlik Havuzu</p>
-        <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
-          {[['ALL','Tümü'],['LEGENDARY','Legendary'],['EPIC','Epic'],['RARE','Rare'],['COMMON','Common']].map(([v,l]) => (
-            <Chip key={v} value={v} current={rarityPool} onChange={setRarityPool} label={l} />
-          ))}
-        </div>
-      </div>
-      <div style={{ marginBottom:18 }}>
-        <p style={{ fontSize:10, fontWeight:700, color:'#475569', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:10 }}>Seçilecek Slotlar</p>
-        {Object.entries(LABELS).map(([key, label]) => {
-          const count = (typeGroups[TYPE_MAP[key]] || []).length;
-          return (
-            <label key={key} style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 12px', marginBottom:5, borderRadius:11, cursor:'pointer', transition:'all 0.12s', background:slots[key]?'rgba(124,58,237,0.12)':'rgba(255,255,255,0.03)', border:`1px solid ${slots[key]?'rgba(124,58,237,0.4)':'rgba(255,255,255,0.06)'}` }}>
-              <input type="checkbox" checked={slots[key]} onChange={e => setSlots(p => ({ ...p, [key]: e.target.checked }))} style={{ accentColor:'#7c3aed', width:16, height:16 }} />
-              <span style={{ fontSize:13, flex:1, color:slots[key]?'#e2e8f0':'#475569' }}>{label}</span>
-              <span style={{ fontSize:10, color:'#334155' }}>{count.toLocaleString()}</span>
-            </label>
-          );
-        })}
-      </div>
-      <button onClick={apply} style={{ width:'100%', padding:'13px 0', borderRadius:14, border:'none', background:'linear-gradient(135deg,#7c3aed,#a855f7)', color:'#fff', fontSize:14, fontWeight:700, cursor:'pointer', boxShadow:'0 4px 18px rgba(124,58,237,0.45)' }}>🎲 Rastgele Oluştur</button>
-    </Modal>
-  );
-}
-
-function DetailPanel({ item, onRemove, canRemove }) {
+function DetailPanel({ stats, item, onRemove, canRemove }) {
   if (!item) return (
     <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:10, opacity:0.3 }}>
       <span style={{ fontSize:40 }}>🎭</span>
@@ -206,6 +132,15 @@ function DetailPanel({ item, onRemove, canRemove }) {
         <span style={{ padding:'3px 11px', borderRadius:20, fontSize:11, fontWeight:700, background:RARITY_BG[rarity], border:`1px solid ${RARITY_BORDER[rarity]}`, color:RARITY_COLOR[rarity]||'#64748b' }}>{rarity}</span>
         <span style={{ fontSize:11, color:'#475569', fontFamily:'monospace' }}>{item.type}</span>
         {item.gender && <span style={{ fontSize:13 }}>{item.gender==='MALE'?'👨':'👩'}</span>}
+      </div>
+      <div style={{ background:'rgba(124,58,237,0.1)', border:'1px solid rgba(124,58,237,0.3)', borderRadius:10, padding:'10px 12px' }}>
+        <p style={{ fontSize:9, color:'#a78bfa', fontWeight:700, textTransform:'uppercase', marginBottom:6 }}>Diğer oyuncular</p>
+        {!stats ? <p style={{ fontSize:12, color:'#64748b' }}>Yükleniyor…</p>
+          : stats.error ? <p style={{ fontSize:12, color:'#64748b' }}>İstatistik şu an alınamıyor</p>
+          : <>
+              <p style={{ fontSize:13, color:'#e2e8f0' }}>⭐ {stats.fav.get(item.id) ? `${stats.fav.get(item.id)} oyuncu yıldızladı` : 'Henüz yıldızlayan yok'}</p>
+              <p style={{ fontSize:13, color:'#e2e8f0', marginTop:4 }}>👕 {stats.worn.get(item.id) ? `${stats.worn.get(item.id)} oyuncu giyiyor veya kombinine kaydetti` : 'Henüz giyen yok'}</p>
+            </>}
       </div>
       {[['ID',item.id],['Slug',slug]].map(([k,v]) => v && (
         <div key={k} style={{ background:'rgba(0,0,0,0.3)', borderRadius:10, padding:'9px 12px' }}>
@@ -617,6 +552,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
   };
 
   const [randomOpen, setRandomOpen] = useState(false);
+  const stats = useItemStats(user?.uid);
   const isGrave = activeSlot === 'GRAVE';
   const isSkin  = activeSlot === 'SKIN';
   const activeSlotDef  = ALL_SLOTS.find(s => s.key === activeSlot) ?? null;
@@ -831,7 +767,7 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
             )}
             {!isSkin && activeSlot!==null && activeSlot!=='BACKGROUND' && (
               <div style={{ flex:1, overflow:'hidden', minHeight:0 }}>
-                <ItemBrowser items={activeItems} allItems={allItems} equipped={equipped}
+                <ItemBrowser stats={stats} items={activeItems} allItems={allItems} equipped={equipped}
                   slotKey={isGrave ? 'gravestoneId' : activeSlot}
                   onPick={(key, id) => { if (id || !NO_REMOVE_SLOTS.has(key)) setEquipped(p => ({ ...p, [key]: id })); }}
                   onRemove={() => setSlotValue(null)} canRemove={canRemove}
@@ -850,12 +786,12 @@ export function WardrobeEditor({ wardrobe, onBack, onSave, slugMap, bpSlugMap, b
           </div>
         )}
 
-        {bottomTab === 'detail'  && <DetailPanel item={activeItem} onRemove={() => setSlotValue(null)} canRemove={canRemove && !!activeValue} />}
+        {bottomTab === 'detail'  && <DetailPanel stats={stats} item={activeItem} onRemove={() => setSlotValue(null)} canRemove={canRemove && !!activeValue} />}
         {bottomTab === 'sets' && (
           <>
-            <button onClick={() => setRandomOpen(true)} style={{ margin:'8px 12px 0', padding:'9px 0', flexShrink:0, borderRadius:10, border:'1px solid rgba(124,58,237,0.5)', background:'rgba(124,58,237,0.12)', color:'#a78bfa', fontWeight:700, fontSize:12, cursor:'pointer' }}>🎲 Rastgele kombinasyon</button>
+            <button onClick={() => setRandomOpen(true)} style={{ margin:'8px 12px 0', padding:'9px 0', flexShrink:0, borderRadius:10, border:'1px solid rgba(124,58,237,0.5)', background:'rgba(124,58,237,0.12)', color:'#a78bfa', fontWeight:700, fontSize:12, cursor:'pointer' }}>🎲 Kombin Stüdyosu</button>
             <SetsPanel user={user} equipped={equipped} setEquipped={setEquipped} slugMap={slugMap} />
-            <RandomModal open={randomOpen} onClose={() => setRandomOpen(false)} onApply={r => setEquipped(p => ({ ...p, ...r }))} typeGroups={typeGroups} />
+            <RandomStudio open={randomOpen} onClose={() => setRandomOpen(false)} equipped={equipped} setEquipped={setEquipped} typeGroups={typeGroups} slugMap={slugMap} user={user} getFavIds={getFavIds} stats={stats} />
           </>
         )}
         {bottomTab === 'code'    && <CodePanel equipped={equipped} setEquipped={setEquipped} bpSlugMap={bpSlugMap} bpIdMap={bpIdMap} />}
