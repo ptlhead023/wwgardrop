@@ -3,7 +3,7 @@ import { loadItems } from './ItemCache';
 import { randomStarter } from './utils';
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, setDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { setWwApiConfig } from './wwApi';
 import { useItemStatsSync } from './itemStats';
@@ -318,6 +318,17 @@ export default function App() {
     try { await signOut(auth); } catch { /* Google oturumu yoksa sorun değil */ }
     window.location.reload();
   };
+
+  // Çevrimiçi durumu: sekme açıkken dakikada bir işaret
+  useEffect(() => {
+    const id = authUser?.uid;
+    if (!id) return;
+    const beat = () => { if (!document.hidden) updateDoc(doc(db, 'users', id), { lastSeenAt: serverTimestamp() }).catch(() => {}); };
+    beat();
+    const t = setInterval(beat, 60000);
+    document.addEventListener('visibilitychange', beat);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', beat); };
+  }, [authUser?.uid]);
 
   const refreshUserDoc = useCallback(async () => {
     if (!authUser) return;

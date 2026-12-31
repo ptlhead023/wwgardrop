@@ -1,5 +1,5 @@
 import useMedia from './useMedia';
-import { publishCatalog, publishSets, publishColors } from './catalog';
+import { FilesTab, FriendsTab, NotifsTab } from './AdminExtras';
 import { useState, useEffect, useCallback } from 'react';
 import {
   collection, query, orderBy, limit, getDocs,
@@ -1140,41 +1140,7 @@ function SettingsTab() {
           Mevcut versiyon: <code style={{color:'#a78bfa', fontSize:11}}>{cfg.itemsVersion||'Yok'}</code>
         </p>
         <p style={{ fontSize:11, color:'#475569', marginBottom:10, lineHeight:1.6 }}>Item ve set dosyalarını buradan yükle. API anahtarı gerekmez.</p>
-        <label style={{ display: 'block', margin: '8px 0', color: '#a78bfa', fontSize: 13 }}>
-          Item JSON yükle{' '}
-          <input type="file" accept=".json,application/json" onChange={async (e) => {
-            const input = e.target;
-            const file = input.files[0];
-            if (!file) return;
-            try {
-              const r = await publishCatalog(file);
-              window.alert(`${r.count} item yayınlandı (${Math.round(r.size / 1024)} KB)\nSürüm: ${r.version}`);
-            } catch (err) { window.alert(err.message); }
-            input.value = '';
-          }} />
-        </label>
-        <label style={{ display: 'block', margin: '8px 0', color: '#a78bfa', fontSize: 13 }}>
-          Renk JSON yükle (tools/renk_cikar.py){' '}
-          <input type="file" accept=".json,application/json" onChange={async (e) => {
-            const input = e.target;
-            const file = input.files[0];
-            if (!file) return;
-            try { window.alert(`${await publishColors(file)} item rengi yayınlandı`); }
-            catch (err) { window.alert(err.message); }
-            input.value = '';
-          }} />
-        </label>
-        <label style={{ display: 'block', margin: '8px 0', color: '#a78bfa', fontSize: 13 }}>
-          Set JSON yükle{' '}
-          <input type="file" accept=".json,.txt,application/json" onChange={async (e) => {
-            const input = e.target;
-            const file = input.files[0];
-            if (!file) return;
-            try { window.alert(`${await publishSets(file)} set yayınlandı`); }
-            catch (err) { window.alert(err.message); }
-            input.value = '';
-          }} />
-        </label>
+        <p style={{ fontSize:12, color:'#94a3b8' }}>Dosya yükleme artık “Dosyalar” sekmesinde.</p>
         <button onClick={async () => { try { window.alert(`${await movePrivate()} kayıt taşındı`); } catch (e) { window.alert(e.message); } }}
           style={{ padding:'9px 18px', borderRadius:9, border:'none', background:'rgba(124,58,237,0.15)', color:'#a78bfa', fontSize:12, fontWeight:700, cursor:'pointer', marginRight:8 }}>
           🔒 Gizli bilgileri taşı
@@ -1368,6 +1334,7 @@ function WwApiTab() {
 // Ana Admin Bileşeni
 // ─────────────────────────────────────────────────────────────
 const TABS = [
+    { id:'files', label:'📁 Dosyalar' }, { id:'friends', label:'👥 Arkadaşlar' }, { id:'notifs', label:'🔔 Bildirimler' },
   {id:'stats',     label:'📊 İstatistik'},
   {id:'users',     label:'👥 Kullanıcılar'},
   {id:'guests',    label:'👋 Misafirler'},
@@ -1437,7 +1404,10 @@ export default function Admin() {
         </div>
       </div>
       <div style={{ flex:1, minHeight:0, overflow:'hidden', display:'flex', flexDirection:'column' }}>
-        {tab==='stats'     && <div style={{flex:1,overflowY:'auto'}}><StatsTab /></div>}
+        {tab==='files'     && <div style={{flex:1,overflowY:'auto'}}><FilesTab /></div>}
+      {tab==='friends'   && <div style={{flex:1,overflowY:'auto'}}><FriendsTab /></div>}
+      {tab==='notifs'    && <div style={{flex:1,overflowY:'auto'}}><NotifsTab /></div>}
+      {tab==='stats'     && <div style={{flex:1,overflowY:'auto'}}><StatsTab /></div>}
         {tab==='users'     && <div style={{flex:1,display:'flex',minHeight:0,overflow:'hidden'}}><UsersTab /></div>}
         {tab==='rooms'     && <div style={{flex:1,display:'flex',flexDirection:'column',minHeight:0,overflow:'hidden'}}><RoomsTab /></div>}
         {tab==='guests'    && <div style={{flex:1,display:'flex',minHeight:0,height:'calc(100dvh - 90px)',overflow:'hidden'}}><GuestsTab /></div>}
