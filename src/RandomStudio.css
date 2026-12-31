@@ -134,3 +134,57 @@
 .rs-match{display:block;font-size:10px;color:#a78bfa;margin:-2px 0 6px}
 .rs-memory{display:flex;flex-direction:column;gap:3px;font-size:11px;color:#94a3b8}
 .rs-memory progress{width:100%;height:4px;accent-color:#8b5cf6}
+
+/* v10 */
+.ks{position:fixed;inset:0;height:100dvh;z-index:9000;display:grid;grid-template:auto minmax(0,1fr) auto/320px minmax(0,1fr);background:#100f17;color:#e8e6f2;font-size:13px}
+.ks *{box-sizing:border-box}
+.ks header{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid #26243a}
+.ks h2{margin:0 auto 0 0;font-size:17px}
+.ks h2 small,.ks small{font-size:11px;color:#9a95b8;font-weight:400}
+.ks aside{overflow-y:auto;padding:12px;border-right:1px solid #26243a;display:flex;flex-direction:column;gap:8px;background:#15141f}
+.ks aside label{font-weight:700;margin-top:8px}
+.ks main{overflow-y:auto;padding:14px;min-width:0}
+.ks nav{display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:12px}
+.ks-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,220px));justify-content:center;gap:12px}
+.ks-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 8px;border-radius:18px;background:linear-gradient(#242138,#191826);border:2px solid transparent;cursor:pointer}
+.ks-card.on{border-color:#a78bfa}
+.ks-card .pri{width:100%}
+.ks-fig{display:flex;justify-content:center;align-items:flex-end;min-height:180px;padding-top:12px}
+.ks-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ks-chip,.ks-btn{border:1px solid #34314d;background:#1d1c2b;color:#e8e6f2;border-radius:10px;padding:8px 11px;font:inherit;cursor:pointer}
+.ks-chip.on,.ks-btn.pri{background:#6d4aff;border-color:#6d4aff;color:#fff}
+.ks-btn:disabled,.ks-go:disabled{opacity:.4}
+.ks-input,.ks-range input{width:100%;min-width:0;padding:10px;border-radius:10px;border:1px solid #34314d;background:#0d0c13;color:#fff;font:inherit;font-size:16px}
+.ks-range{display:flex;gap:6px;align-items:center}
+.ks-colors{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.ks-colors button{aspect-ratio:1;border-radius:50%;border:2px solid #34314d;color:#888;font-weight:900;cursor:pointer}
+.ks-colors button[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 2px #6d4aff}
+.ks footer{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid #26243a}
+.ks footer p{margin:0 auto 0 0;color:#fbbf24}
+.ks-go{border:0;border-radius:12px;padding:12px 28px;background:#6d4aff;color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.ks-edit{position:fixed;top:0;right:0;bottom:0;width:min(380px,100%);overflow-y:auto;padding:14px;background:#17162a;border-left:1px solid #34314d;z-index:2;display:flex;flex-direction:column;gap:8px}
+.ks-edithead,.ks-row{display:flex;align-items:center;gap:6px}
+.ks-edithead b,.ks-row b{flex:1}
+.ks-row img{width:36px;height:36px;object-fit:contain}
+.ks-empty{text-align:center;color:#9a95b8;margin-top:20vh}
+.ks-mobile{display:none}
+@media (max-width:819px){
+ .ks{grid-template-columns:minmax(0,1fr)}
+ .ks aside{position:fixed;inset:0;z-index:3;display:none}
+ .ks aside.open{display:flex}
+ .ks-mobile{display:inline-block}
+ .ks main{padding:10px}
+ .ks-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .ks footer p,.ks-go{width:100%}
+}
+
+.ks-locks{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.ks-locks button,.ks-pick button,.ks-skins button{padding:2px;border:2px solid transparent;border-radius:8px;background:#0d0c13;cursor:pointer}
+.ks-locks button{width:32px;height:32px}
+.ks-locks button[aria-pressed=true]{border-color:#fbbf24;background:#3a2f12}
+.ks-locks img,.ks-pick img{width:100%;height:100%;object-fit:contain}
+.ks-pick{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;max-height:260px;min-height:60px;overflow-y:auto}
+.ks-pick button{aspect-ratio:1}
+.ks-skins{display:flex;gap:6px;justify-content:space-between;padding-top:12px}
+.ks-terms summary{cursor:pointer;padding:6px 0;font-weight:700}
+.ks-terms .ks-chips{max-height:220px;overflow-y:auto;margin-top:6px}

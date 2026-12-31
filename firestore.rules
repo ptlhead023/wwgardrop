@@ -1,78 +1,50 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.time < timestamp.date(2090, 1, 1); }
+    // admins listesi yalnız Firebase Console'dan düzenlenir
     function isAdmin() {
-      return request.auth != null
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
-    function changes(keys) {
-      return request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
-    }
-
-    match /{document=**} {
-      allow read, write: if isAdmin();
-    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
     match /admins/{uid} {
-      allow get: if request.auth != null && request.auth.uid == uid;
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
     }
-
-    match /admin/config {
-      allow get: if true;
+    match /admin/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
     }
-
     match /catalog/{id} {
-      allow read: if true;
+      allow read: if signedIn();
+      allow write: if isAdmin();
     }
-
-    match /users/{userId} {
-      allow read: if true;
-      allow create: if request.resource.data.get('isAdmin', false) == false
-        && request.resource.data.get('isBanned', false) == false;
-      allow update: if !changes(['isAdmin', 'isBanned', 'regions'])
-        && (resource.data.get('isAdmin', false) == false || !changes(['googleUid', 'googleEmail', 'ww', 'authType']));
-      allow delete: if resource.data.get('isAdmin', false) == false
-        && resource.data.get('isBanned', false) == false
-        && (resource.data.get('authType', '') != 'google' || (request.auth != null && request.auth.uid == userId));
+    match /userPrivate/{id} {
+      allow read, delete: if isAdmin();
+      allow create, update: if signedIn();
     }
-
-    match /guests/{userId} {
-      allow read: if true;
-      allow create: if request.resource.data.get('isAdmin', false) == false
-        && request.resource.data.get('isBanned', false) == false;
-      allow update: if !changes(['isAdmin', 'isBanned', 'regions'])
-        && (resource.data.get('isAdmin', false) == false || !changes(['googleUid', 'googleEmail', 'ww', 'authType']));
-      allow delete: if resource.data.get('isAdmin', false) == false
-        && resource.data.get('isBanned', false) == false
-        && (resource.data.get('authType', '') != 'google' || (request.auth != null && request.auth.uid == userId));
+    match /users/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || (signedIn()
+        && request.resource.data.get('isAdmin', false) == false
+        && request.resource.data.get('isBanned', false) == false);
+      allow update: if isAdmin() || (signedIn()
+        && !changed().hasAny(['isAdmin', 'isBanned', 'banReason'])
+        && (resource.data.get('isAdmin', false) == false
+            || !changed().hasAny(['googleUid', 'googleEmail', 'authType', 'ww'])));
+      allow delete: if isAdmin() || (signedIn()
+        && resource.data.get('isAdmin', false) == false
+        && resource.data.get('isBanned', false) == false);
     }
-
     match /colorIndex/{color} {
-      allow read: if true;
-      allow write: if color in ['0','1','2','3','4','5','6','7','8','9','10','11']
-        && request.auth != null
-        && request.resource.data.keys().hasOnly(['v']);
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.keys().hasOnly(['v']);
+      allow delete: if isAdmin();
     }
-
-    match /rooms/{roomId} {
-      allow read, write: if true;
-      match /{sub}/{docId} {
-        allow read, write: if sub in ['messages', 'presence', 'equipped'];
-      }
+    match /{col}/{doc=**} {
+      allow read, write: if signedIn() && col in ['rooms', 'game_rooms', 'old_rooms',
+        'friendRequests', 'notifications', 'itemStats', 'roomInvites', 'gameRoomInvites'];
     }
-
-    match /game_rooms/{roomId} {
-      allow read, write: if true;
-      match /{sub}/{docId} {
-        allow read, write: if sub in ['messages', 'presence'];
-      }
-    }
-
-    match /friendRequests/{id} { allow read, write: if true; }
-    match /notifications/{id} { allow read, write: if true; }
-    match /roomInvites/{id} { allow read, write: if true; }
-    match /gameRoomInvites/{id} { allow read, write: if true; }
-    match /itemStats/{id} { allow read, write: if true; }
   }
 }

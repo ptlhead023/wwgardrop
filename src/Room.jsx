@@ -1,4 +1,3 @@
-import { userRef } from './userRef';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
@@ -135,7 +134,7 @@ export function CreateRoomModal({ onClose, onCreated, coins, userDoc, user }) {
         type: 'design', createdAt: serverTimestamp(),
         region: userDoc?.regions?.[0] ?? 1, lastActivity: serverTimestamp(),
       });
-      await updateDoc(userRef(user.uid), { coins: (coins ?? 0) - cost, activeRoomId: roomRef.id });
+      await updateDoc(doc(db, 'users', user.uid), { coins: (coins ?? 0) - cost, activeRoomId: roomRef.id });
       onCreated(roomRef.id);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -565,12 +564,12 @@ function RoomAdminTab({ roomId, roomData, myUid, myName, onClose }) {
 
   useEffect(() => {
     if (!myUid) return;
-    const unsub = onSnapshot(userRef(myUid), snap => {
+    const unsub = onSnapshot(doc(db, 'users', myUid), snap => {
       if (!snap.exists()) return;
       const d = snap.data();
       const friendIds = d.friends || [];
       if (!friendIds.length) { setFriends([]); return; }
-      Promise.all(friendIds.map(fid => getDoc(userRef(fid)).then(s => s.exists() ? { uid: fid, name: s.data().displayName || `user#${fid.slice(-4)}` } : null)))
+      Promise.all(friendIds.map(fid => getDoc(doc(db, 'users', fid)).then(s => s.exists() ? { uid: fid, name: s.data().displayName || `user#${fid.slice(-4)}` } : null)))
         .then(res => setFriends(res.filter(Boolean)));
     }, () => { });
     return unsub;
@@ -592,7 +591,7 @@ function RoomAdminTab({ roomId, roomData, myUid, myName, onClose }) {
     if (!roomData?.participantId) return;
     setBusy(true);
     try {
-      await updateDoc(userRef(roomData.participantId), { activeRoomId: null }).catch(() => {});
+      await updateDoc(doc(db, 'users', roomData.participantId), { activeRoomId: null }).catch(() => {});
       await updateDoc(doc(db, 'rooms', roomId), { participantId: null, participantName: null });
       await addDoc(collection(db, 'rooms', roomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${roomData.participantName || 'Katılımcı'} odadan çıkarıldı.`, createdAt: serverTimestamp() });
     } catch { }
@@ -604,7 +603,7 @@ function RoomAdminTab({ roomId, roomData, myUid, myName, onClose }) {
     try {
       // Katılımcının activeRoomId'sini de temizle
       if (roomData?.participantId) {
-        await updateDoc(userRef(roomData.participantId), { activeRoomId: null }).catch(() => {});
+        await updateDoc(doc(db, 'users', roomData.participantId), { activeRoomId: null }).catch(() => {});
       }
       await updateDoc(doc(db, 'rooms', roomId), { isActive: false });
       onClose();
@@ -708,7 +707,7 @@ export default function Room() {
 
   useEffect(() => {
     if (!user?.uid) return;
-    const unsub = onSnapshot(userRef(user.uid), snap => {
+    const unsub = onSnapshot(doc(db, 'users', user.uid), snap => {
       if (snap.exists()) {
         const wds = snap.data().wardrobes || [];
         setLiveWardrobes(wds);
@@ -756,7 +755,7 @@ export default function Room() {
     userEquippedSaveTimer.current = setTimeout(async () => {
       if (!user?.uid) return;
       try {
-        await setDoc(userRef(user.uid), { equippedItems: eq }, { merge: true });
+        await setDoc(doc(db, 'users', user.uid), { equippedItems: eq }, { merge: true });
       } catch {}
     }, 5000);
 
@@ -776,7 +775,7 @@ export default function Room() {
       const updated = prev.map(w => w.id === activeWardrobeId ? { ...w, equippedItems: eq } : w);
       if (wardrobeSaveTimer.current) clearTimeout(wardrobeSaveTimer.current);
       wardrobeSaveTimer.current = setTimeout(async () => {
-        try { await updateDoc(userRef(user.uid), { wardrobes: updated }); } catch { }
+        try { await updateDoc(doc(db, 'users', user.uid), { wardrobes: updated }); } catch { }
       }, 3000);
       return updated;
     });
@@ -824,7 +823,7 @@ export default function Room() {
   /* users/{uid}/equippedItems sync — ana sayfa & gardrob avatarı (undo/redo için de) */
   const syncUserEquipped = useCallback(async (eq) => {
     if (!user?.uid) return;
-    try { await setDoc(userRef(user.uid), { equippedItems: eq }, { merge: true }); } catch {}
+    try { await setDoc(doc(db, 'users', user.uid), { equippedItems: eq }, { merge: true }); } catch {}
   }, [user?.uid]);
 
   const cleanupEquipped = useCallback(async () => {
@@ -860,7 +859,7 @@ export default function Room() {
       () => doc(db, 'rooms', activeRoomId),
       async snap => {
         if (!snap.exists() || !snap.data().isActive) {
-          if (user?.uid) updateDoc(userRef(user.uid), { activeRoomId: null }).catch(() => {});
+          if (user?.uid) updateDoc(doc(db, 'users', user.uid), { activeRoomId: null }).catch(() => {});
           sessionStorage.removeItem('ww_room'); sessionStorage.removeItem('ww_join_room');
           equippedInitRef.current = false;
           roomConfirmedRef.current = false;
@@ -887,7 +886,7 @@ export default function Room() {
         }
 
         // Daha önce doğrulanmıştık, artık değiliz → atıldık
-        if (user?.uid) updateDoc(userRef(user.uid), { activeRoomId: null }).catch(() => {});
+        if (user?.uid) updateDoc(doc(db, 'users', user.uid), { activeRoomId: null }).catch(() => {});
         sessionStorage.removeItem('ww_room'); sessionStorage.removeItem('ww_join_room');
         equippedInitRef.current = false;
         roomConfirmedRef.current = false;
@@ -1100,7 +1099,7 @@ export default function Room() {
       i === wardrobeIdx ? { ...wd, equippedItems: updatedEquipped } : wd
     );
     try {
-      await updateDoc(userRef(user.uid), { wardrobes: updated });
+      await updateDoc(doc(db, 'users', user.uid), { wardrobes: updated });
       showToast(`${w.name || 'Gardrop'} güncellendi ✓`);
     } catch { showToast('Hata', false); }
     setAddToWardrobePayload(null);
@@ -1117,14 +1116,14 @@ export default function Room() {
     };
     const next = [...liveWardrobes, newW];
     try {
-      await updateDoc(userRef(user.uid), { wardrobes: next });
+      await updateDoc(doc(db, 'users', user.uid), { wardrobes: next });
       showToast('Gardrop oluşturuldu!');
     } catch { showToast('Hata', false); }
   }, [user, liveWardrobes, wardrobeSlots, myEquipped, showToast]);
 
   const handleApplyWardrobe = useCallback((w) => {
     setActiveWardrobeId(w.id);
-    updateDoc(userRef(user.uid), { activeWardrobeId: w.id }).catch(() => {});
+    updateDoc(doc(db, 'users', user.uid), { activeWardrobeId: w.id }).catch(() => {});
     const next = { ...(w.equippedItems || {}) };
     setMyEquipped(next);
     writeMyEquipped(next);
@@ -1137,18 +1136,18 @@ export default function Room() {
   const checkAlreadyInRoom = useCallback(async () => {
     if (!user?.uid) return null;
     try {
-      const snap = await getDoc(userRef(user.uid));
+      const snap = await getDoc(doc(db, 'users', user.uid));
       if (!snap.exists()) return null;
       const existingRoomId = snap.data().activeRoomId;
       if (!existingRoomId) return null;
       const roomSnap = await getDoc(doc(db, 'rooms', existingRoomId));
       if (!roomSnap.exists() || !roomSnap.data().isActive) {
-        await updateDoc(userRef(user.uid), { activeRoomId: null });
+        await updateDoc(doc(db, 'users', user.uid), { activeRoomId: null });
         return null;
       }
       const rd = roomSnap.data();
       if (rd.ownerId !== user.uid && rd.participantId !== user.uid) {
-        await updateDoc(userRef(user.uid), { activeRoomId: null });
+        await updateDoc(doc(db, 'users', user.uid), { activeRoomId: null });
         return null;
       }
       return existingRoomId;
@@ -1159,7 +1158,7 @@ export default function Room() {
     sessionStorage.setItem('ww_room', roomId);
     setActiveRoomId(roomId);
     await setDoc(doc(db, 'rooms', roomId, 'equipped', user.uid), myEquipped, { merge: true });
-    await updateDoc(userRef(user.uid), { activeRoomId: roomId });
+    await updateDoc(doc(db, 'users', user.uid), { activeRoomId: roomId });
     await refreshUserDoc();
     showToast('Oda oluşturuldu! 🎨');
   };
@@ -1171,7 +1170,7 @@ export default function Room() {
     if (room.ownerId === user.uid || room.participantId === user.uid) {
       sessionStorage.setItem('ww_room', room.id);
       setActiveRoomId(room.id);
-      try { await updateDoc(userRef(user.uid), { activeRoomId: room.id }); } catch { }
+      try { await updateDoc(doc(db, 'users', user.uid), { activeRoomId: room.id }); } catch { }
       return;
     }
 
@@ -1204,7 +1203,7 @@ export default function Room() {
         tx.update(roomRef, { participantId: user.uid, participantName: myName, joinedAt: serverTimestamp() });
       });
       await setDoc(doc(db, 'rooms', room.id, 'equipped', user.uid), myEquipped, { merge: true });
-      await updateDoc(userRef(user.uid), { activeRoomId: room.id });
+      await updateDoc(doc(db, 'users', user.uid), { activeRoomId: room.id });
       sessionStorage.setItem('ww_room', room.id);
       setActiveRoomId(room.id);
       showToast('Odaya katıldın! 🎨');
@@ -1255,7 +1254,7 @@ export default function Room() {
       const snap = await getDoc(doc(db, 'rooms', activeRoomId));
       if (!snap.exists()) {
         sessionStorage.removeItem('ww_room');
-        await updateDoc(userRef(user.uid), { activeRoomId: null }).catch(() => {});
+        await updateDoc(doc(db, 'users', user.uid), { activeRoomId: null }).catch(() => {});
         setActiveRoomId(null); setView(VIEWS.HOME); return;
       }
       const d = snap.data();
@@ -1265,7 +1264,7 @@ export default function Room() {
           await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false });
           await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı kapattı.`, createdAt: serverTimestamp() }).catch(() => {});
           // Katılımcının activeRoomId'sini temizle
-          await updateDoc(userRef(d.participantId), { activeRoomId: null }).catch(() => {});
+          await updateDoc(doc(db, 'users', d.participantId), { activeRoomId: null }).catch(() => {});
         } else {
           // Owner tek başına, odayı kapat
           await updateDoc(doc(db, 'rooms', activeRoomId), { isActive: false });
@@ -1276,12 +1275,12 @@ export default function Room() {
         await addDoc(collection(db, 'rooms', activeRoomId, 'messages'), { uid: 'system', displayName: 'Sistem', text: `${myName} odayı terk etti. Oda kapatıldı.`, createdAt: serverTimestamp() }).catch(() => {});
         // Owner'ın activeRoomId'sini de temizle
         if (d.ownerId) {
-          await updateDoc(userRef(d.ownerId), { activeRoomId: null }).catch(() => {});
+          await updateDoc(doc(db, 'users', d.ownerId), { activeRoomId: null }).catch(() => {});
         }
       }
       await setDoc(doc(db, 'rooms', activeRoomId, 'presence', user.uid), { online: false, lastSeen: serverTimestamp() }, { merge: true });
       await cleanupEquipped();
-      await updateDoc(userRef(user.uid), { activeRoomId: null }).catch(() => {});
+      await updateDoc(doc(db, 'users', user.uid), { activeRoomId: null }).catch(() => {});
     } catch { }
     sessionStorage.removeItem('ww_room'); sessionStorage.removeItem('ww_join_room');
     equippedInitRef.current = false;

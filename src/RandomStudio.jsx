@@ -1,4 +1,4 @@
-// Kombin Stüdyosu: 4’lü sayfalar halinde rastgele kombin üretimi (v9)
+// Kombin Stüdyosu: 4’lü sayfalar halinde rastgele kombin üretimi (v10)
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AvatarRender from './AvatarRender';
 import Thumb from './Thumb';
@@ -47,31 +47,32 @@ export default function RandomStudio(props) {
   return props.open ? <Studio {...props} /> : null;
 }
 
+const CUR = [['', 'Fark etmez'], ['costInGems', '💎 Gem'], ['costInGold', '🪙 Altın'], ['costInRoses', '🌹 Gül'], ['free', 'Fiyatsız']];
+const RAR = [['COMMON', 'Common'], ['RARE', 'Rare'], ['EPIC', 'Epic'], ['LEGENDARY', 'Legendary']];
+const DEFAULTS = { gender: '', rarity: [], age: '', cur: '', min: '', max: '', tmin: '', tmax: '', theme: '', terms: [], source: '', strict: false, colors: [], power: 0.75, harmony: true, skin: false, on: DEFAULT_ON };
+const num = (v, d) => (v === '' || isNaN(+v) ? d : +v);
+
+const STOP = new Set('male female the and for with item avatar new old'.split(' '));
+
 function Studio({ onClose, equipped, setEquipped, typeGroups, slugMap, user, getFavIds, stats }) {
+  const [future, setFuture] = useState([]);
+  const [termQ, setTermQ] = useState('');
+  const [pick, setPick] = useState(null); // { part, q }
+  const [skins, setSkins] = useState(() => shuffled(SKIN_COLORS).slice(0, 4));
   const combos = useCombos(user);
   const pageKey = `ww_studio_pages_${user?.uid || 'guest'}`;
-  const prefKey = 'ww_studio_prefs';
-  const [tab, setTab] = useState('make');
-  const [prefs, setPrefs] = useState(() => ({ style: 'all', gender: '', colors: [], power: 0.75, theme: '', skin: false, harmony: true, on: DEFAULT_ON, ...stored(prefKey, {}) }));
+  const [f, setF] = useState(() => ({ ...DEFAULTS, ...stored('ww_studio_v10', {}) }));
   const [pages, setPages] = useState(() => stored(pageKey, []));
+  const [at, setAt] = useState(() => Math.max(0, stored(pageKey, []).length - 1));
   const [past, setPast] = useState([]);
-  const [future, setFuture] = useState([]);
-  const [sel, setSel] = useState(null); // { page, card }
-  const [pins, setPins] = useState({}); // slot → item id: yeni üretimlerde sabit kalır
+  const [tab, setTab] = useState('make');
+  const [drawer, setDrawer] = useState(false);
+  const [sel, setSel] = useState(null);
+  const [pins, setPins] = useState({});
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  const [armed, setArmed] = useState(false);
   const [before, setBefore] = useState(null);
-  const track = useRef(null);
-
-  useEffect(() => { try { localStorage.setItem(pageKey, JSON.stringify(pages)); } catch { setNote('Tarayıcı deposu dolu; birkaç sayfa sil.'); } }, [pages, pageKey]);
-  useEffect(() => { try { localStorage.setItem(prefKey, JSON.stringify(prefs)); } catch { /* önemli değil */ } }, [prefs]);
-  useEffect(() => {
-    const h = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
-
+  const touch = useRef(0);
   // Stüdyo açıkken renk hafızası arka planda dolar
   const [memory, setMemory] = useState({ known: 0, total: 0, broken: false });
   useEffect(() => {
@@ -91,56 +92,60 @@ function Studio({ onClose, equipped, setEquipped, typeGroups, slugMap, user, get
     return () => { alive = false; clearInterval(t); };
   }, [typeGroups]);
 
-  const set = (patch) => { setNote(''); setPrefs((p) => ({ ...p, ...patch })); };
-  const flip = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-  const [ideas, setIdeas] = useState(() => shuffled(THEMES).slice(0, 8));
 
-  const change = (next) => { setPast((h) => [...h, pages].slice(-MAX_UNDO)); setFuture([]); setPages(next); setArmed(false); };
-  const undo = () => { if (!past.length) return; setFuture((f) => [pages, ...f]); setPages(past[past.length - 1]); setPast(past.slice(0, -1)); setSel(null); };
-  const redo = () => { if (!future.length) return; setPast((h) => [...h, pages]); setPages(future[0]); setFuture(future.slice(1)); setSel(null); };
+  useEffect(() => { try { localStorage.setItem(pageKey, JSON.stringify(pages)); } catch { setNote('Tarayıcı deposu dolu, birkaç sayfa sil.'); } }, [pages, pageKey]);
+  useEffect(() => { try { localStorage.setItem('ww_studio_v10', JSON.stringify(f)); } catch { /* önemsiz */ } }, [f]);
 
-  const seriesList = useMemo(() => {
-    const map = new Map();
-    for (const p of PARTS) for (const x of typeGroups[p.type] || []) {
-      const k = seriesKey(x);
-      if (k) map.set(k, (map.get(k) || new Set()).add(p.key));
-    }
-    return [...map].filter(([, v]) => v.size >= 3 && v.has('avatarClothesBodyId')).map(([k]) => k);
-  }, [typeGroups]);
-
+  const set = (patch) => { setNote(''); setF((x) => ({ ...x, ...patch })); };
+  const flip = (l, v) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
+  const priced = f.cur && f.cur !== 'free';
+  const price = (x) => (priced ? x?.[f.cur] || 0 : 0);
+  const byId = useMemo(() => new Map(Object.values(typeGroups).flat().map((x) => [x.id, x])), [typeGroups]);
   const newLine = useMemo(() => {
-    const o = Object.values(typeGroups).flat().map((x) => x.order).sort((a, b) => b - a);
+    const o = [...byId.values()].map((x) => x.order).sort((a, b) => b - a);
     return o[Math.floor(o.length * 0.15)] ?? 0;
-  }, [typeGroups]);
+  }, [byId]);
 
-  // Cinsiyet her zaman uygulanır; stil uymazsa zorunlu parçalar cinsiyet havuzuna döner
-  const poolOf = (part, series) => {
-    const base = (typeGroups[part.type] || []).filter((x) => !prefs.gender || !x.gender || x.gender === prefs.gender);
-    const favs = prefs.style === 'mine' ? new Set(getFavIds(part.type)) : null;
-    const test = {
-      series: (x) => seriesKey(x) === series,
-      legend: (x) => x.rarity === 'LEGENDARY',
-      plain: (x) => x.rarity === 'COMMON',
-      gem: (x) => x.costInGems > 0,
-      mine: (x) => favs.has(x.id),
-      trend: (x) => stats?.fav?.get(x.id),
-      new: (x) => x.order >= newLine,
-    }[prefs.style];
-    const list = test ? base.filter(test) : base;
-    return list.length || !REQUIRED.includes(part.key) ? list : base;
-  };
-
-  const colorsFor = (theme) => (prefs.colors.length ? prefs.colors : theme?.colors || []);
-
-  // Tema ve renk ağırlıktır, kesin kural değil
-  const choose = (part, pool, theme, tone) => {
-    if (theme) {
-      const themed = pool.filter((x) => hits(x, theme));
-      if (themed.length && Math.random() < 0.85) pool = themed;
+  const terms = useMemo(() => {
+    const n = new Map();
+    for (const x of byId.values()) for (const w of new Set(slugOf(x).split('-'))) {
+      if (w.length > 2 && !/\d/.test(w) && !STOP.has(w)) n.set(w, (n.get(w) || 0) + 1);
     }
-    let colors = colorsFor(theme);
-    if (!colors.length && prefs.harmony && tone != null) colors = [tone];
-    if (!colors.length || NO_COLOR.includes(part.type) || Math.random() > prefs.power) return rand(pool);
+    return [...n].filter(([, c]) => c >= 8).sort((a, b) => b[1] - a[1]);
+  }, [byId]);
+  const mood = (typed = themeOf(f.theme)) => {
+    if (!f.terms.length) return typed;
+    return { name: typed?.name || f.terms.slice(0, 2).join(' + '), words: [...(typed?.words || []), ...f.terms], colors: typed?.colors || [] };
+  };
+  const seriesList = useMemo(() => {
+    const n = new Map();
+    for (const x of byId.values()) { const k = seriesKey(x); if (k) n.set(k, (n.get(k) || 0) + 1); }
+    return [...n].filter(([, c]) => c >= 4).map(([k]) => k);
+  }, [byId]);
+
+  // Kesin kurallar: buradan geçmeyen parça hiçbir zaman üretilmez
+  const pools = useMemo(() => Object.fromEntries(PARTS.map((p) => {
+    const theme = f.strict ? mood() : null;
+    const favs = f.source === 'mine' ? new Set(getFavIds(p.type)) : null;
+    return [p.key, (typeGroups[p.type] || []).filter((x) =>
+      (!f.gender || !x.gender || x.gender === f.gender)
+      && (!f.rarity.length || f.rarity.includes(x.rarity))
+      && (!f.age || (f.age === 'new') === (x.order >= newLine))
+      && (f.cur !== 'free' || !(x.costInGold || x.costInGems || x.costInRoses))
+      && (!priced || (x[f.cur] > 0 && x[f.cur] >= num(f.min, 0) && x[f.cur] <= num(f.max, Infinity)))
+      && (!theme || hits(x, theme))
+      && (!favs || favs.has(x.id))
+      && (f.source !== 'trend' || stats?.fav?.get(x.id)))];
+  })), [typeGroups, f.gender, f.rarity, f.age, f.cur, f.min, f.max, f.strict, f.theme, f.terms, f.source, getFavIds, stats, newLine, priced]);
+
+  const choose = (p, pool, theme, tone) => {
+    if (theme) {
+      const t = pool.filter((x) => (theme.series ? seriesKey(x) === theme.series : hits(x, theme)));
+      if (t.length && (theme.series || Math.random() < 0.85)) pool = t;
+    }
+    let colors = f.colors.length ? f.colors : theme?.colors || [];
+    if (!colors.length && f.harmony && tone != null) colors = [tone];
+    if (!colors.length || NO_COLOR.includes(p.type) || Math.random() > f.power) return rand(pool);
     const w = Object.fromEntries(colors.map((i) => [i, 3]));
     const good = pool.map((x) => [x, colorScore(x.id, w) ** 2]).filter(([, v]) => v > 0.02);
     if (!good.length) return rand(pool);
@@ -148,63 +153,81 @@ function Studio({ onClose, equipped, setEquipped, typeGroups, slugMap, user, get
     return (good.find(([, v]) => (r -= v) <= 0) || good[good.length - 1])[0];
   };
 
-  // Her parçadan küçük bir örnek; bekleme kısa, gerisi arka planda
-  const prepare = async (parts, themes) => {
-    if (!prefs.harmony && !themes.some((t) => colorsFor(t).length)) return true;
-    await Promise.race([loadServerColors(), new Promise((r) => setTimeout(r, 800))]);
-    const per = [];
-    for (const p of parts) {
-      if (NO_COLOR.includes(p.type)) continue;
-      const pool = poolOf(p, null);
-      const themed = themes.flatMap((t) => (t ? shuffled(pool.filter((x) => hits(x, t))).slice(0, 12) : []));
-      per.push([...themed, ...shuffled(pool).slice(0, 20)].filter((x) => !hasColor(x.id)));
+  const activeParts = () => PARTS.filter((p) => f.on.includes(p.key) || pins[p.key])
+    .sort((a, b) => (b.type === 'SHIRT') - (a.type === 'SHIRT'));
+  const total = (items) => PARTS.reduce((t, p) => t + price(byId.get(items[p.key])), 0);
+
+  // Toplam bütçe aralığını tutturana kadar dener; tutmazsa null
+  const rollLook = (parts, theme, base, used) => {
+    const lo = priced ? num(f.tmin, 0) : 0, hi = priced ? num(f.tmax, Infinity) : Infinity;
+    const cheapest = parts.map((p) => (pins[p.key] ? price(byId.get(pins[p.key])) : pools[p.key].reduce((m, x) => Math.min(m, price(x)), Infinity))).map((v) => (v === Infinity ? 0 : v));
+    for (let n = 0; n < 250; n++) {
+      const items = { ...base };
+      let spent = total(Object.fromEntries(Object.entries(base).filter(([k]) => !parts.some((p) => p.key === k))));
+      parts.forEach((p, i) => {
+        if (pins[p.key]) { items[p.key] = pins[p.key]; spent += price(byId.get(pins[p.key])); return; }
+        let pool = pools[p.key];
+        if (hi < Infinity) { const cap = hi - spent - cheapest.slice(i + 1).reduce((a, b) => a + b, 0); pool = pool.filter((x) => price(x) <= cap); }
+        if (lo > spent && n > 5) { const floor = ((lo - spent) / (parts.length - i)) * Math.random() * 2; const up = pool.filter((x) => price(x) >= floor); if (up.length) pool = up; }
+        if (p.type === 'SHIRT') { const fresh = pool.filter((x) => !used.has(x.id)); if (fresh.length) pool = fresh; }
+        const x = pool.length ? choose(p, pool, theme, dominant(items.avatarClothesBodyId)) : null;
+        items[p.key] = x?.id ?? null;
+        spent += price(x);
+      });
+      if (spent >= lo && spent <= hi) return items;
     }
-    const sample = [];
-    for (let i = 0; per.some((l) => i < l.length); i++) for (const l of per) if (l[i]) sample.push(l[i]);
-    return ensureColors(sample);
+    return null;
   };
 
-  const skin = () => { const n = rand(SKIN_COLORS); return { skinColor: n, bodyPaintSlug: `skin-${n}` }; };
-
-  const roll = (parts, series, from = {}, theme = null) => {
-    const items = { ...from };
-    // önce kıyafet seçilir, diğerleri onun tonunu izler
-    for (const p of [...parts].sort((a, b) => (b.type === 'SHIRT') - (a.type === 'SHIRT'))) {
-      if (pins[p.key]) { items[p.key] = pins[p.key]; continue; }
-      const pool = poolOf(p, series);
-      items[p.key] = pool.length ? choose(p, pool, theme, dominant(items.avatarClothesBodyId)).id : null;
-    }
-    return items;
-  };
-
-  // base verilirse: o kombinden 1-2 parçası farklı 4 benzer
   const generate = async (base, surprise) => {
     if (busy) return;
-    const parts = PARTS.filter((p) => prefs.on.includes(p.key) || pins[p.key]);
-    const series = prefs.style === 'series' && !base ? Array.from({ length: 4 }, () => rand(seriesList)) : [null, null, null, null];
-    if (prefs.style === 'series' && !base && !seriesList.length) return setNote('Uygun seri bulunamadı.');
-    setBusy(true); setNote('');
-    // Sürpriz: her kart ayrı tema
-    const typed = themeOf(prefs.theme);
-    const themes = surprise ? shuffled(THEMES).slice(0, 4).map(([n]) => themeOf(n)) : [typed, typed, typed, typed];
-    if (typed && !surprise && !parts.some((p) => poolOf(p, null).some((x) => hits(x, typed)))) setNote(`“${typed.name}” adlı parça yok, ${prefs.colors.length ? 'yalnızca renge' : 'rastgele'} göre üretildi.`);
-    const ok = await prepare(parts, surprise ? themes : [typed]);
-    const free = parts.filter((p) => !pins[p.key]);
-    const looks = series.map((s, i) => {
-      const changed = base ? [...free].sort(() => Math.random() - 0.5).slice(0, 2) : parts;
-      // benzer üretiminde seri stili uygulanmaz
-      const items = roll(changed, s ?? (base ? seriesKey({ imageUrl: slugMap[base.avatarClothesBodyId] || '' }) : null), base || { skinColor: equipped.skinColor, bodyPaintSlug: equipped.bodyPaintSlug, ...(prefs.skin ? skin() : {}) }, themes[i]);
-      return { id: uid(), name: s ? pretty(s) : themes[i] ? `${themes[i].name} ${i + 1}` : comboName(), items };
-    });
-    change([...pages, { id: uid(), looks, title: surprise ? 'Sürpriz' : base ? 'Benzerleri' : typed?.name || STYLES.find(([v]) => v === prefs.style)[1] }]);
-    setSel(null); setBusy(false);
-    if (!ok) setNote('Renkler okunamadı, renksiz üretildi. İnternet bağlantını kontrol edip tekrar dene.');
-    setTimeout(() => { const t = track.current; t?.scrollTo({ left: t.scrollWidth, behavior: 'smooth' }); t?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 60);
+    const parts = activeParts();
+    const empty = parts.filter((p) => !pins[p.key] && !pools[p.key].length);
+    const need = empty.find((p) => REQUIRED.includes(p.key));
+    if (need) return setNote(`${need.label} için bu kurallara uyan parça yok. Fiyat ya da nadirlik aralığını genişlet.`);
+    setBusy(true); setNote(''); setDrawer(false);
+    const themes = surprise ? shuffled(THEMES).slice(0, 4).map(([n]) => themeOf(n)) : Array(4).fill(mood());
+    const tones = shuffled(SKIN_COLORS).slice(0, 4);
+    const series = f.source === 'series' && !base ? shuffled(seriesList).slice(0, 4) : [];
+    if (f.harmony || f.colors.length || themes[0]) {
+      await Promise.race([loadServerColors(), new Promise((r) => setTimeout(r, f.colors.length ? 8000 : 600))]);
+      const sample = parts.filter((p) => !NO_COLOR.includes(p.type)).flatMap((p) => shuffled(pools[p.key]).slice(0, 16)).filter((x) => !hasColor(x.id));
+      if (sample.length) await ensureColors(shuffled(sample), 900);
+    }
+    const noColor = f.colors.length > 0 && !parts.some((p) => pools[p.key].some((x) => colorScore(x.id, Object.fromEntries(f.colors.map((i) => [i, 3]))) > 0.15));
+    const used = new Set();
+    const looks = [];
+    for (let i = 0; i < 4; i++) {
+      let from = base;
+      let changing = parts;
+      if (base) changing = shuffled(parts.filter((p) => !pins[p.key])).slice(0, 2);
+      else from = { skinColor: equipped.skinColor, bodyPaintSlug: equipped.bodyPaintSlug };
+      if (!base && f.skin) { const n = tones[i]; from = { skinColor: n, bodyPaintSlug: `skin-${n}` }; }
+      const theme = series[i] ? { words: [], colors: [], series: series[i] } : themes[i];
+      const items = rollLook(changing, theme, from, used);
+      if (!items) break;
+      used.add(items.avatarClothesBodyId);
+      looks.push({ id: uid(), name: series[i] ? series[i].replace(/^bp\d+-/, '').replace(/-/g, ' ') : themes[i] ? `${themes[i].name} ${i + 1}` : comboName(), items });
+    }
+    setBusy(false);
+    if (!looks.length) {
+      const sum = (fn) => parts.reduce((t, p) => t + (pools[p.key].length ? fn(...pools[p.key].map(price)) : 0), 0);
+      return setNote(`Toplam bütçe tutmuyor. Açık parçalarla mümkün aralık yaklaşık ${sum(Math.min)} – ${sum(Math.max)}.`);
+    }
+    if (noColor) setNote('Bu renk için henüz veri yok, renk uygulanamadı.');
+    if (empty.length) setNote(`Uyan parça olmadığı için boş kaldı: ${empty.map((p) => p.label).join(', ')}.`);
+    const next = [...pages, { id: uid(), looks, title: surprise ? 'Sürpriz' : base ? 'Benzerleri' : f.theme || 'Karışım' }];
+    save(next); setAt(next.length - 1); setSel(null);
   };
 
-  const patchLook = (patch) => change(pages.map((pg) => ({ ...pg, looks: pg.looks.map((l) => (l.id === sel ? { ...l, items: { ...l.items, ...patch } } : l)) })));
-  const look = pages.flatMap((p) => p.looks).find((l) => l.id === sel);
-
+  const save = (next) => { setFuture([]); setPast((h) => [...h, pages].slice(-MAX_UNDO)); setPages(next); };
+  const redo = () => { setPast((h) => [...h, pages]); setPages(future[0]); setAt(Math.max(0, future[0].length - 1)); setFuture(future.slice(1)); setSel(null); };
+  const lock = (key, id) => setPins((x) => { const n = { ...x }; if (n[key] === id) delete n[key]; else if (id) n[key] = id; return n; });
+  const undo = () => { setFuture((x) => [pages, ...x]); const prev = past[past.length - 1]; setPages(prev); setPast(past.slice(0, -1)); setAt(Math.max(0, prev.length - 1)); setSel(null); };
+  const page = pages[Math.min(at, pages.length - 1)];
+  const go = (d) => { setAt(Math.max(0, Math.min(pages.length - 1, at + d))); setSel(null); };
+  const look = sel && pages.flatMap((p) => p.looks).find((l) => l.id === sel);
+  const patch = (p) => save(pages.map((pg) => ({ ...pg, looks: pg.looks.map((l) => (l.id === sel ? { ...l, items: { ...l.items, ...p } } : l)) })));
   const wear = (items) => {
     if (!before) setBefore(equipped);
     setEquipped((eq) => {
@@ -214,160 +237,152 @@ function Studio({ onClose, equipped, setEquipped, typeGroups, slugMap, user, get
       return next;
     });
   };
-
-  const match = (items) => {
-    if (!prefs.colors.length) return null;
-    const w = Object.fromEntries(prefs.colors.map((i) => [i, 3]));
-    const ids = PARTS.filter((p) => !NO_COLOR.includes(p.type)).map((p) => items[p.key]).filter((id) => id && hasColor(id));
-    return ids.length ? Math.round((ids.filter((id) => colorScore(id, w) >= 0.15).length / ids.length) * 100) : null;
-  };
-
   const gen = useRef(generate);
   gen.current = generate;
   useEffect(() => {
     const h = (e) => {
-      if (e.code !== 'Space' || tab !== 'make' || /INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY/.test(e.target.tagName)) return;
+      if (e.key === 'Escape') return onClose();
+      if (e.code !== 'Space' || /INPUT|TEXTAREA|BUTTON|SUMMARY/.test(e.target.tagName)) return;
       e.preventDefault(); gen.current();
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [tab]);
+  }, [onClose]);
 
-  const card = (c, selectable) => (
-    <div key={c.id} className={`rs-card${sel === c.id ? ' worn' : ''}`} onClick={() => selectable && setSel(sel === c.id ? null : c.id)}>
+  const preview = (c, size) => <ComboPreview items={c.items} equipped={c.items.bodyPaintSlug ? { ...equipped, bodyPaintSlug: c.items.bodyPaintSlug } : equipped} slugMap={slugMap} size={size} />;
+  const card = (c) => (
+    <article key={c.id} className={`ks-card${sel === c.id ? ' on' : ''}`} onClick={() => setSel(c.id)}>
       <span onClick={(e) => e.stopPropagation()}><Heart on={combos.isFav(takeSet(c.items))} onClick={() => combos.toggleFav(takeSet(c.items), c.name)} /></span>
-      <ComboPreview items={c.items} equipped={c.items.bodyPaintSlug ? { ...equipped, bodyPaintSlug: c.items.bodyPaintSlug } : equipped} slugMap={slugMap} size={104} />
-      <p className="rs-name">{c.name}</p>
-      {match(c.items) != null && <small className="rs-match">Renk uyumu %{match(c.items)}</small>}
-      <div className="rs-actions" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="rs-btn main" onClick={() => wear(c.items)}>Giy</button>
-        <button type="button" className="rs-btn" onClick={() => combos.addSet(takeSet(c.items), c.name)}>Set yap</button>
+      <div className="ks-fig">{preview(c, 128)}</div>
+      <b>{c.name}</b>
+      {priced && <small>{total(c.items)} {CUR.find(([v]) => v === f.cur)[1]}</small>}
+      <div className="ks-locks" onClick={(e) => e.stopPropagation()}>
+        {PARTS.filter((p) => slugMap[c.items[p.key]]).map((p) => (
+          <button key={p.key} type="button" title={`${p.label} kilitle`} aria-pressed={pins[p.key] === c.items[p.key]} onClick={() => lock(p.key, c.items[p.key])}>
+            <Thumb url={getThumbnailUrl(slugMap[c.items[p.key]])} fallback={<span>{p.emoji}</span>} />
+          </button>
+        ))}
       </div>
+      <button type="button" className="ks-btn pri" onClick={(e) => { e.stopPropagation(); wear(c.items); }}>Giy</button>
+    </article>
+  );
+  const chip = (k, label, on, click) => <button key={k} type="button" aria-pressed={on} className={`ks-chip${on ? ' on' : ''}`} onClick={click}>{label}</button>;
+  const range = (a, b) => (
+    <div className="ks-range">
+      <input type="number" inputMode="numeric" min="0" placeholder="En az" value={f[a]} onChange={(e) => set({ [a]: e.target.value })} />
+      <span>–</span>
+      <input type="number" inputMode="numeric" min="0" placeholder="En çok" value={f[b]} onChange={(e) => set({ [b]: e.target.value })} />
     </div>
   );
 
-  const chip = (key, label, on, onClick) => <button key={key} type="button" aria-pressed={on} className={`rs-chip${on ? ' on' : ''}`} onClick={onClick}>{label}</button>;
-
   return (
-    <div className="rs-back">
-      <div className="rs-sheet" role="dialog" aria-label="Kombin Stüdyosu">
-        <div className="rs-head">
-          {[['make', 'Üret'], ['favs', `Favoriler (${combos.favs.length})`]].map(([v, l]) => (
-            <button key={v} type="button" className={`rs-tab${tab === v ? ' on' : ''}`} onClick={() => { setTab(v); setSel(null); }}>{l}</button>
-          ))}
-          <button type="button" className="rs-close" onClick={onClose} aria-label="Kapat">✕</button>
-          <small className="rs-ver">v9</small>
-        </div>
+    <div className="ks" role="dialog" aria-label="Kombin Stüdyosu">
+      <header>
+        <h2>Kombin Stüdyosu <small>v11</small></h2>
+        {chip('m', 'Üret', tab === 'make', () => { setTab('make'); setSel(null); })}
+        {chip('v', `♥ ${combos.favs.length}`, tab === 'favs', () => { setTab('favs'); setSel(null); })}
+        <button type="button" className="ks-btn" onClick={onClose} aria-label="Kapat">✕</button>
+      </header>
 
-        <div className="rs-body">
-          {tab === 'favs' ? (
+      <aside className={drawer ? 'open' : ''}>
+        <button type="button" className="ks-btn ks-mobile" onClick={() => setDrawer(false)}>Tamam</button>
+        <label>Tema</label>
+        <input className="ks-input" list="ks-themes" placeholder="gece, ateş, korsan…" value={f.theme} onChange={(e) => set({ theme: e.target.value })} />
+        <datalist id="ks-themes">{THEMES.map(([n]) => <option key={n} value={n} />)}</datalist>
+        <div className="ks-chips">{THEMES.map(([n, i]) => chip(n, `${i} ${n}`, f.theme === n, () => set({ theme: f.theme === n ? '' : n })))}</div>
+        {chip('strict', 'Yalnız tema parçaları', f.strict, () => set({ strict: !f.strict }))}
+        <details className="ks-terms">
+          <summary>İngilizce terimler {f.terms.length > 0 && `(${f.terms.length} seçili)`}</summary>
+          <input className="ks-input" placeholder="Ara: wolf, angel…" value={termQ} onChange={(e) => setTermQ(e.target.value)} />
+          <div className="ks-chips">{terms.filter(([w]) => w.includes(termQ.toLowerCase())).slice(0, 80).map(([w, c]) => chip(w, `${w} ${c}`, f.terms.includes(w), () => set({ terms: flip(f.terms, w) })))}</div>
+        </details>
+        {f.terms.length > 0 && <div className="ks-chips">{f.terms.map((w) => chip(w, `${w} ✕`, true, () => set({ terms: flip(f.terms, w) })))}</div>}
+        <label>Kaynak</label>
+        <div className="ks-chips">{[['', 'Tümü'], ['series', 'Uyumlu seri'], ['mine', 'Favori parçalarım'], ['trend', 'Trend']].map(([v, l]) => chip(v, l, f.source === v, () => set({ source: v })))}</div>
+        <label>Cinsiyet</label>
+        <div className="ks-chips">{GENDERS.map(([v, l]) => chip(v, l, f.gender === v, () => set({ gender: v })))}</div>
+        <label>Nadirlik (boşsa hepsi)</label>
+        <div className="ks-chips">{RAR.map(([v, l]) => chip(v, l, f.rarity.includes(v), () => set({ rarity: flip(f.rarity, v) })))}</div>
+        <label>Dönem</label>
+        <div className="ks-chips">{[['', 'Hepsi'], ['new', 'Yeni'], ['old', 'Klasik']].map(([v, l]) => chip(v, l, f.age === v, () => set({ age: v })))}</div>
+        <label>Para birimi</label>
+        <div className="ks-chips">{CUR.map(([v, l]) => chip(v, l, f.cur === v, () => set({ cur: v })))}</div>
+        {priced && <><label>Parça başı fiyat</label>{range('min', 'max')}<label>Kombinin toplam fiyatı</label>{range('tmin', 'tmax')}</>}
+        <label>Renk</label>
+        <div className="ks-colors">{COLORS.map(([l, hex], i) => <button key={l} type="button" title={l} aria-label={l} aria-pressed={f.colors.includes(i)} style={{ background: hex }} onClick={() => set({ colors: flip(f.colors, i) })}>{f.colors.includes(i) ? '✓' : ''}</button>)}</div>
+        <div className="ks-chips">{POWER.map(([l, v]) => chip(l, `${l} etki`, f.power === v, () => set({ power: v })))}{chip('h', 'Renk uyumu', f.harmony, () => set({ harmony: !f.harmony }))}{chip('s', 'Ten de karışsın', f.skin, () => set({ skin: !f.skin }))}</div>
+        <label>Parçalar ve uyan item sayısı</label>
+        <div className="ks-chips">{PARTS.map((p) => chip(p.key, `${p.emoji} ${p.label} ${pools[p.key].length}`, f.on.includes(p.key), () => !REQUIRED.includes(p.key) && set({ on: flip(f.on, p.key) })))}</div>
+        <button type="button" className="ks-btn" onClick={() => set(DEFAULTS)}>Ayarları sıfırla</button>
+        {memory.total > 0 && <small>Renk hafızası {memory.known} / {memory.total}{memory.broken ? ' (yalnız bu cihaz)' : ''}</small>}
+      </aside>
+
+      <main onTouchStart={(e) => { touch.current = e.touches[0].clientX; }} onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 70 && tab === 'make') go(d < 0 ? 1 : -1); }}>
+        {tab === 'favs' ? (
+          <div className="ks-grid">{combos.favs.map(card)}</div>
+        ) : page ? (
+          <>
+            <nav>
+              <button type="button" className="ks-btn" disabled={at <= 0} onClick={() => go(-1)} aria-label="Önceki sayfa">‹</button>
+              <span>{page.title || 'Sayfa'} · {Math.min(at, pages.length - 1) + 1}/{pages.length}</span>
+              <button type="button" className="ks-btn" disabled={at >= pages.length - 1} onClick={() => go(1)} aria-label="Sonraki sayfa">›</button>
+              <button type="button" className="ks-btn" onClick={() => { save(pages.filter((x) => x !== page)); setAt(Math.max(0, at - 1)); setSel(null); }}>Sayfayı sil</button>
+            </nav>
+            <div className="ks-grid">{page.looks.map(card)}</div>
+          </>
+        ) : <p className="ks-empty">Kurallarını seç, “4 kombin üret”e bas.</p>}
+        {tab === 'favs' && !combos.favs.length && <p className="ks-empty">Kalbine dokunduğun kombinler burada.</p>}
+      </main>
+
+      {look && tab === 'make' && (
+        <section className="ks-edit">
+          <div className="ks-edithead"><b>{look.name}</b><button type="button" className="ks-btn" onClick={() => setSel(null)} aria-label="Kapat">✕</button></div>
+          <div className="ks-fig">{preview(look, 150)}</div>
+          {PARTS.filter((p) => look.items[p.key] || f.on.includes(p.key)).map((p) => {
+            const id = look.items[p.key];
+            return (
+              <div key={p.key} className="ks-row">
+                {slugMap[id] ? <Thumb url={getThumbnailUrl(slugMap[id])} fallback={<span>{p.emoji}</span>} /> : <span>{p.emoji}</span>}
+                <b>{p.label}</b>
+                <button type="button" className="ks-btn" onClick={() => (pools[p.key].length ? patch({ [p.key]: choose(p, pools[p.key], mood(), dominant(look.items.avatarClothesBodyId)).id }) : setNote('Bu parça için uyan item yok.'))}>Değiştir</button>
+                <button type="button" className={`ks-btn${pins[p.key] ? ' pri' : ''}`} disabled={!id} onClick={() => lock(p.key, pins[p.key] || id)}>📌</button>
+                <button type="button" className="ks-btn" onClick={() => setPick(pick?.key === p.key ? null : { key: p.key, q: '' })}>Seç</button>
+                <button type="button" className="ks-btn" disabled={!id || REQUIRED.includes(p.key)} onClick={() => patch({ [p.key]: null })} aria-label="Çıkar">✕</button>
+              </div>
+            );
+          })}
+          {pick && pools[pick.key] && (
             <>
-              <div className="rs-grid">{combos.favs.map((c) => card(c, false))}</div>
-              {!combos.favs.length && <p className="rs-empty">Bir kombinin kalbine dokun, burada saklansın.</p>}
+              <input className="ks-input" autoFocus placeholder={`${PARTS.find((p) => p.key === pick.key).label} ara`} value={pick.q} onChange={(e) => setPick({ ...pick, q: e.target.value })} />
+              <div className="ks-pick">{pools[pick.key].filter((x) => slugOf(x).includes(pick.q.toLowerCase())).slice(0, 60).map((x) => (
+                <button key={x.id} type="button" title={slugOf(x)} onClick={() => { patch({ [pick.key]: x.id }); setPick(null); }}><Thumb url={getThumbnailUrl(slugOf(x))} fallback={<span>?</span>} /></button>
+              ))}</div>
             </>
-          ) : (
-            <div className="rs-cols">
-              <div className="rs-controls">
-              <form className="rs-theme" onSubmit={(e) => { e.preventDefault(); generate(); }}>
-                <input value={prefs.theme} maxLength={30} list="rs-themes" placeholder="Tema yaz: gece, ateş, korsan…" aria-label="Tema" onChange={(e) => set({ theme: e.target.value })} />
-                {prefs.theme && <button type="button" className="rs-btn" onClick={() => set({ theme: '' })} aria-label="Temayı temizle">✕</button>}
-                <datalist id="rs-themes">{THEMES.map(([n]) => <option key={n} value={n} />)}</datalist>
-              </form>
-              <div className="rs-chips rs-wrap">
-                {ideas.map(([n, icon]) => chip(n, `${icon} ${n}`, prefs.theme === n, () => set({ theme: prefs.theme === n ? '' : n })))}
-                <button type="button" className="rs-link" onClick={() => setIdeas(shuffled(THEMES).slice(0, 8))}>Başka fikirler</button>
-              </div>
-              <span className="rs-label">Stil</span>
-              <div className="rs-chips rs-wrap">{STYLES.map(([v, l]) => chip(v, l, prefs.style === v, () => set({ style: v })))}</div>
-              <div className="rs-chips rs-wrap">
-                {GENDERS.map(([v, l]) => chip(v || 'g', l, prefs.gender === v, () => set({ gender: v })))}
-                {chip('skin', 'Ten de karışsın', prefs.skin, () => set({ skin: !prefs.skin }))}
-              </div>
-              <div className="rs-colors">
-                {COLORS.map(([label, hex], i) => (
-                  <button key={label} type="button" className={prefs.colors.includes(i) ? 'on' : ''} aria-pressed={prefs.colors.includes(i)} title={label} onClick={() => set({ colors: flip(prefs.colors, i) })}>
-                    <i style={{ background: hex }} /><small>{label}</small>
-                  </button>
-                ))}
-              </div>
-              {(prefs.colors.length > 0 || prefs.theme) && (
-                <div className="rs-chips">
-                  <span className="rs-label">Renk etkisi</span>
-                  {POWER.map(([l, v]) => chip(l, l, prefs.power === v, () => set({ power: v })))}
-                  {prefs.colors.length > 0 && <button type="button" className="rs-link" onClick={() => set({ colors: [] })}>Temizle</button>}
-                </div>
-              )}
-              <div className="rs-chips rs-wrap">{chip('harm', '✨ Parçalar renkçe uyumlu olsun', prefs.harmony, () => set({ harmony: !prefs.harmony }))}</div>
-              {memory.total > 0 && (
-                <div className="rs-memory">
-                  <small>Renk hafızası: {memory.known.toLocaleString('tr')} / {memory.total.toLocaleString('tr')}{memory.broken ? ' (şimdilik yalnız bu cihazda)' : ''}</small>
-                  <progress value={memory.known} max={memory.total} />
-                </div>
-              )}
-              <details className="rs-more">
-                <summary>Parçalar ({prefs.on.length} açık)</summary>
-                <div className="rs-chips rs-wrap">{PARTS.map((p) => chip(p.key, `${p.emoji} ${p.label}`, prefs.on.includes(p.key), () => !REQUIRED.includes(p.key) && set({ on: flip(prefs.on, p.key) })))}</div>
-              </details>
-              {Object.keys(pins).length > 0 && <button type="button" className="rs-link" onClick={() => setPins({})}>{Object.keys(pins).length} parça sabit, hepsini bırak</button>}
-
-              </div>
-              <div className="rs-results">
-              {!pages.length && <p className="rs-empty">Seçimini yap ve ilk 4 kombinini üret.</p>}
-              <div className="rs-pages" ref={track}>
-                {pages.map((pg, i) => (
-                  <section key={pg.id} className="rs-page">
-                    <div className="rs-pagehead">
-                      <button type="button" className="rs-btn" disabled={!i} aria-label="Önceki sayfa" onClick={() => track.current.scrollBy({ left: -track.current.clientWidth, behavior: 'smooth' })}>‹</button>
-                      <span>{pg.title || 'Sayfa'} · {i + 1}/{pages.length}</span>
-                      <button type="button" className="rs-btn" disabled={i === pages.length - 1} aria-label="Sonraki sayfa" onClick={() => track.current.scrollBy({ left: track.current.clientWidth, behavior: 'smooth' })}>›</button>
-                      <button type="button" className="rs-link" onClick={() => { change(pages.filter((x) => x.id !== pg.id)); setSel(null); }}>Sayfayı sil</button>
-                    </div>
-                    <div className="rs-four">{pg.looks.map((c) => card(c, true))}</div>
-                  </section>
-                ))}
-              </div>
-
-              {look && (
-                <div className="rs-edit" key={look.id} ref={(el) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })}>
-                  <span className="rs-label">{look.name}: parçaya dokunarak değiştir, kilitle veya çıkar</span>
-                  {PARTS.filter((p) => look.items[p.key] || prefs.on.includes(p.key)).map((p) => {
-                    const id = look.items[p.key];
-                    const slug = slugMap[id];
-                    return (
-                      <div key={p.key} className="rs-part-row">
-                        {slug ? <Thumb url={getThumbnailUrl(slug)} fallback={<span>{p.emoji}</span>} /> : <span>{p.emoji}</span>}
-                        <b>{p.label}</b>
-                        <button type="button" className="rs-btn" onClick={async () => { await prepare([p], [themeOf(prefs.theme)]); const pool = poolOf(p, null); if (pool.length) patchLook({ [p.key]: choose(p, pool, themeOf(prefs.theme), dominant(look.items.avatarClothesBodyId)).id }); }}>Değiştir</button>
-                        <button type="button" className={`rs-btn${pins[p.key] ? ' main' : ''}`} disabled={!id} onClick={() => setPins((x) => { const n = { ...x }; if (n[p.key]) delete n[p.key]; else n[p.key] = id; return n; })}>{pins[p.key] ? 'Sabit' : 'Sabitle'}</button>
-                        {!REQUIRED.includes(p.key) && <button type="button" className="rs-btn" disabled={!id} onClick={() => patchLook({ [p.key]: null })}>Çıkar</button>}
-                      </div>
-                    );
-                  })}
-                  <button type="button" className="rs-btn" onClick={() => generate(look.items)} disabled={busy}>Buna benzer 4 üret</button>
-                </div>
-              )}
-              </div>
-            </div>
           )}
-        </div>
-
-        <div className="rs-foot">
-          {note && <p className="rs-msg warn">{note}</p>}
-          {combos.msg && <p className="rs-msg">{combos.msg}</p>}
-          <div className="rs-row">
-            {before && <button type="button" className="rs-btn" onClick={() => { setEquipped(before); setBefore(null); }}>Eski halim</button>}
-            {tab === 'make' && (
-              <>
-                <button type="button" className="rs-btn" onClick={undo} disabled={!past.length}>Geri al</button>
-                <button type="button" className="rs-btn" onClick={redo} disabled={!future.length}>İleri al</button>
-                {pages.length > 0 && <button type="button" className="rs-btn" onClick={() => { if (!armed) return setArmed(true); change([]); setSel(null); }}>{armed ? 'Emin misin?' : 'Tümünü sil'}</button>}
-                <button type="button" className="rs-btn" onClick={() => generate(null, true)} disabled={busy}>🎁 Sürpriz</button>
-                <button type="button" className="rs-roll" onClick={() => generate()} disabled={busy}>{busy ? 'Hazırlanıyor…' : '4 kombin üret'}</button>
-              </>
-            )}
+          <b>Ten önerileri</b>
+          <div className="ks-skins">
+            {skins.map((n) => <button key={n} type="button" onClick={() => patch({ skinColor: n, bodyPaintSlug: `skin-${n}` })}>{preview({ items: { ...look.items, skinColor: n, bodyPaintSlug: `skin-${n}` } }, 60)}</button>)}
           </div>
-        </div>
-      </div>
+          <button type="button" className="ks-btn" onClick={() => setSkins(shuffled(SKIN_COLORS).slice(0, 4))}>Başka 4 ten</button>
+          <div className="ks-chips">
+            <button type="button" className="ks-btn pri" onClick={() => wear(look.items)}>Giy</button>
+            <button type="button" className="ks-btn" onClick={() => combos.addSet(takeSet(look.items), look.name)}>Set yap</button>
+            <button type="button" className="ks-btn" onClick={() => generate(look.items)}>Benzer 4 üret</button>
+          </div>
+        </section>
+      )}
+
+      <footer>
+        {(note || combos.msg) && <p>{note || combos.msg}</p>}
+        <button type="button" className="ks-btn ks-mobile" onClick={() => setDrawer(true)}>⚙ Ayarlar</button>
+        <button type="button" className="ks-btn" onClick={undo} disabled={!past.length}>↶ Geri al</button>
+        <button type="button" className="ks-btn" onClick={redo} disabled={!future.length}>↷ İleri al</button>
+        {pages.length > 0 && <button type="button" className="ks-btn" onClick={() => { save([]); setAt(0); setSel(null); }}>Tümünü sil</button>}
+        {before && <button type="button" className="ks-btn" onClick={() => { setEquipped(before); setBefore(null); }}>Eski halim</button>}
+        {Object.keys(pins).length > 0 && <button type="button" className="ks-btn" onClick={() => setPins({})}>📌 {Object.keys(pins).length} bırak</button>}
+        <button type="button" className="ks-btn" onClick={() => generate(null, true)} disabled={busy}>🎁 Sürpriz</button>
+        <button type="button" className="ks-go" onClick={() => generate()} disabled={busy}>{busy ? 'Hazırlanıyor…' : '4 kombin üret'}</button>
+      </footer>
     </div>
   );
 }

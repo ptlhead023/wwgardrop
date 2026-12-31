@@ -1,4 +1,3 @@
-import { userRef } from './userRef';
 /**
  * Hesap ve oturum mantığı.
  *
@@ -83,8 +82,10 @@ export async function getClientInfo() {
 export async function touchLogin(id) {
   const { ipv4, ipv6, device } = await getClientInfo();
   const ips = [ipv4, ipv6].filter(Boolean);
-  await setDoc(userRef(id), {
-    lastLoginAt: serverTimestamp(), device,
+  await setDoc(doc(db, 'users', id), { lastLoginAt: serverTimestamp() }, { merge: true });
+  // IP ve cihaz bilgisi yalnız adminlerin okuyabildiği yerde
+  await setDoc(doc(db, 'userPrivate', id), {
+    device,
     ...(ipv4 && { ipv4 }),
     ...(ipv6 && { ipv6 }),
     ...(ips.length && { ipHistory: arrayUnion(...ips) }),
@@ -113,11 +114,8 @@ export function newUserData(extra) {
 
 // ── Google ────────────────────────────────────────────────────
 async function findByGoogleUid(uid) {
-  for (const name of ['users', 'guests']) {
-    const snap = await getDocs(query(collection(db, name), where('googleUid', '==', uid), limit(1)));
-    if (!snap.empty) return snap.docs[0].id;
-  }
-  return null;
+  const snap = await getDocs(query(collection(db, 'users'), where('googleUid', '==', uid), limit(1)));
+  return snap.empty ? null : snap.docs[0].id;
 }
 
 /** Google kullanıcısının hangi hesaba ait olduğunu bulur, yoksa oluşturur. */
@@ -125,7 +123,7 @@ export async function openGoogleSession(fbUser, cfg) {
   const linkedId = await findByGoogleUid(fbUser.uid);
   if (linkedId) return linkedId;
 
-  const ref = userRef(fbUser.uid);
+  const ref = doc(db, 'users', fbUser.uid);
   if (!(await getDoc(ref)).exists()) {
     if (cfg?.registrationEnabled === false) throw new Error('Yeni kayıtlar şu an kapalı.');
     await setDoc(ref, newUserData({ authType: 'google', googleEmail: fbUser.email || null }));
@@ -147,13 +145,13 @@ export async function linkGoogle(userId) {
 
     const otherLinked = await findByGoogleUid(g.uid);
     if (otherLinked && otherLinked !== userId) throw new Error('Bu Google hesabı başka bir profile bağlı.');
-    if (g.uid !== userId && (await getDoc(userRef(g.uid))).exists()) {
+    if (g.uid !== userId && (await getDoc(doc(db, 'users', g.uid))).exists()) {
       throw new Error('Bu Google hesabının zaten ayrı bir profili var. O profile Google ile girip WW hesabını oradan bağlayabilirsin.');
     }
 
-    const snap = await getDoc(userRef(userId));
+    const snap = await getDoc(doc(db, 'users', userId));
     const wasGuest = snap.data()?.authType === 'guest';
-    await updateDoc(userRef(userId), {
+    await updateDoc(doc(db, 'users', userId), {
       googleUid: g.uid,
       googleEmail: g.email || null,
       ...(wasGuest && { authType: 'google', convertedFromGuest: true }),
@@ -165,7 +163,7 @@ export async function linkGoogle(userId) {
 }
 
 export async function unlinkGoogle(userId) {
-  await updateDoc(userRef(userId), { googleUid: deleteField(), googleEmail: null });
+  await updateDoc(doc(db, 'users', userId), { googleUid: deleteField(), googleEmail: null });
 }
 
 // ── Misafir ───────────────────────────────────────────────────
@@ -179,7 +177,7 @@ export async function loginAsGuest(name, cfg) {
   let id = read(GUEST_ID_KEY);
   let existing = null;
   if (id) {
-    const snap = await getDoc(userRef(id));
+    const snap = await getDoc(doc(db, 'users', id));
     // Sonradan Google/WW bağlanmış kayıt artık misafir değildir
     if (snap.exists() && snap.data().authType === 'guest') existing = snap.data();
     else id = null;
@@ -188,13 +186,13 @@ export async function loginAsGuest(name, cfg) {
   if (!existing) {
     if (cfg?.registrationEnabled === false) throw new Error('Yeni kayıtlar şu an kapalı.');
     id = `guest_${randomId()}`;
-    await setDoc(userRef(id), newUserData({
+    await setDoc(doc(db, 'users', id), newUserData({
       displayName: name, authType: 'guest', regions: [GUEST_REGION],
       guestNames: [name], guestLoginCount: 1,
     }));
     write(GUEST_ID_KEY, id);
   } else {
-    await updateDoc(userRef(id), {
+    await updateDoc(doc(db, 'users', id), {
       displayName: name,
       guestNames: arrayUnion(name),
       guestLoginCount: increment(1),

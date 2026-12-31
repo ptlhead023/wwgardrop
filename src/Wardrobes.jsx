@@ -1,4 +1,3 @@
-import { userRef } from './userRef';
 import { useCallback, useEffect, useState } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -33,7 +32,7 @@ export default function Wardrobes({ onEdit }) {
   const write = async (patch) => {
     if (!user) return false;
     setBusy(true); setMsg('');
-    try { await updateDoc(userRef(user.uid), patch); return true; }
+    try { await updateDoc(doc(db, 'users', user.uid), patch); return true; }
     catch { setMsg('Kaydedilemedi, tekrar dene.'); return false; }
     finally { setBusy(false); }
   };

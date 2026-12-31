@@ -45,7 +45,13 @@ export const sharingBroken = () => shareError;
 export function loadServerColors() {
   server ||= (async () => {
     const map = load();
-    await fetchColors().then((m) => Object.assign(map, m)).catch(() => {});
+    const file = {};
+    // public/renkler.json (varsa) ve Admin'den yüklenen renkler
+    await Promise.all([
+      fetch(`${import.meta.env.BASE_URL}renkler.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+      fetchColors().catch(() => ({})),
+    ]).then((list) => Object.assign(file, ...list));
+    Object.assign(map, file);
     try {
       (await getDocs(collection(db, 'colorIndex'))).forEach((s) => (s.data().v || []).forEach((e) => {
         const at = e.lastIndexOf(':');
@@ -53,7 +59,7 @@ export function loadServerColors() {
         onServer.add(e.slice(0, at));
       }));
       // bu tarayıcıda daha önce öğrenilip paylaşılmamış olanlar
-      for (const [id, code] of Object.entries(map)) if (!onServer.has(id)) pending.set(id, code);
+      for (const [id, code] of Object.entries(map)) if (!onServer.has(id) && !(id in file)) pending.set(id, code);
       scheduleFlush();
     } catch { shareError = true; }
   })();

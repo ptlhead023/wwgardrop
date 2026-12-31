@@ -1,4 +1,4 @@
-import { userRef } from './userRef';
+import { ensureAuth } from './firebase';
 import { loadItems } from './ItemCache';
 import { randomStarter } from './utils';
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
@@ -212,7 +212,7 @@ export default function App() {
       userDocUnsubRef.current();
       userDocUnsubRef.current = null;
     }
-    const unsub = onSnapshot(userRef(uid), (snap) => {
+    const unsub = onSnapshot(doc(db, 'users', uid), (snap) => {
       if (snap.exists()) {
         const data = { id: uid, ...snap.data() };
         setUserDoc(data);
@@ -234,7 +234,7 @@ export default function App() {
   // ── Oturum açma ─────────────────────────────────────────────
   // id: users/{id} dokümanı, method: 'google' | 'ww' | 'guest'
   const enterSession = useCallback(async (id, method) => {
-    const snap = await getDoc(userRef(id));
+    const snap = await getDoc(doc(db, 'users', id));
     if (!snap.exists()) return false;
     const data = { id, ...snap.data() };
 
@@ -274,7 +274,7 @@ export default function App() {
 
     const listenGoogle = () => {
       unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-        if (!firebaseUser) {
+        if (!firebaseUser || firebaseUser.isAnonymous) {
           stopUserDocListener();
           setAuthUser(null);
           setUserDoc(null);
@@ -287,11 +287,13 @@ export default function App() {
         } catch (e) {
           setLoginError(e.message);
           await signOut(auth);
+          await ensureAuth();
         }
       });
     };
 
     (async () => {
+      await ensureAuth();
       const session = getSession();
       if (session) {
         try {
@@ -320,7 +322,7 @@ export default function App() {
   const refreshUserDoc = useCallback(async () => {
     if (!authUser) return;
     const uid = authUser.uid;
-    const snap = await getDoc(userRef(uid));
+    const snap = await getDoc(doc(db, 'users', uid));
     if (snap.exists()) {
       const data = { id: uid, ...snap.data() };
       setUserDoc(data);
@@ -336,12 +338,12 @@ export default function App() {
     if (eq?.avatarClothesBodyId || eq?.avatarEyesId || starterFor.current === authUser.uid) return;
     starterFor.current = authUser.uid;
     loadItems(() => {}, itemsVersion)
-      .then(() => setDoc(userRef(authUser.uid), { equippedItems: randomStarter() }, { merge: true }))
+      .then(() => setDoc(doc(db, 'users', authUser.uid), { equippedItems: randomStarter() }, { merge: true }))
       .catch(() => { starterFor.current = null; });
   }, [authUser, userDoc, itemsVersion]);
 
   const saveUsername = async (name) => {
-    await setDoc(userRef(authUser.uid), { displayName: name }, { merge: true });
+    await setDoc(doc(db, 'users', authUser.uid), { displayName: name }, { merge: true });
     setNeedsName(false);
   };
 
@@ -351,7 +353,7 @@ export default function App() {
       const eq = lsGetEquipped();
       if (!eq) return;
       try {
-        await setDoc(userRef(authUser.uid), { equippedItems: eq }, { merge: true });
+        await setDoc(doc(db, 'users', authUser.uid), { equippedItems: eq }, { merge: true });
       } catch {}
     };
     window.addEventListener('beforeunload', flush);

@@ -1,4 +1,3 @@
-import { userRef } from './userRef';
 import { useState } from 'react';
 import { doc, setDoc, updateDoc, serverTimestamp, collection, query, where, getDocs, increment, addDoc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -67,7 +66,7 @@ export default function AccountLinks({ userId, data, onChanged }) {
 
   const savePin = () => run(async () => {
     if (pin.length < 4) throw new Error('PIN en az 4 haneli olmalı.');
-    await updateDoc(userRef(userId), { 'ww.pin': pin });
+    await updateDoc(doc(db, 'users', userId), { 'ww.pin': pin });
     setPin(''); setPinOpen(false);
   });
 
@@ -125,8 +124,7 @@ function WWLinkModal({ userId, isGuest, onClose, onLinked }) {
     const n = nick.trim();
     if (!n) return setError('Wolvesville nickini gir.');
     if (pin.length < 4) return setError('PIN en az 4 haneli olmalı.');
-    let snap = await getDocs(query(collection(db, 'users'), where('ww.nick', '==', n.toLowerCase())));
-    if (snap.empty) snap = await getDocs(query(collection(db, 'guests'), where('ww.nick', '==', n.toLowerCase())));
+    const snap = await getDocs(query(collection(db, 'users'), where('ww.nick', '==', n.toLowerCase())));
     if (!snap.empty && snap.docs[0].id !== userId) return setError('Bu nick başka bir hesaba bağlı.');
     setStep('verify');
   };
@@ -150,7 +148,7 @@ function WWLinkModal({ userId, isGuest, onClose, onLinked }) {
       const receivedRoses = player.rosesPrivate ? 0 : Math.max(0, player.receivedRoses);
       const roseCoins     = sentRoses;
 
-      await setDoc(userRef(userId), {
+      await setDoc(doc(db, 'users', userId), {
         ww: { nick: nick.trim().toLowerCase(), username: nick.trim(), pin, id: player.id ?? null, verified: true, verifiedAt: serverTimestamp(), lastSentRoses: sentRoses, lastReceivedRoses: receivedRoses, lastRoseUpdate: serverTimestamp(), rosesPrivate: player.rosesPrivate },
         coins: increment(1000 + roseCoins * 2),
         ...(isGuest && { authType: 'ww', convertedFromGuest: true }),

@@ -42,11 +42,19 @@ export async function publishColors(file) {
   const map = JSON.parse(await file.text());
   const ok = Object.entries(map).filter(([, v]) => /^[0-9a-z]{12}$/.test(v));
   if (!ok.length) throw new Error('Geçersiz renk dosyası');
-  await setDoc(doc(db, 'catalog', 'colors'), { data: JSON.stringify(Object.fromEntries(ok)), updatedAt: serverTimestamp() });
+  const SIZE = 8000; // Firestore belge sınırı 1 MB
+  const parts = Math.ceil(ok.length / SIZE);
+  for (let i = 0; i < parts; i++) {
+    await setDoc(doc(db, 'catalog', i ? `colors_${i}` : 'colors'), {
+      data: JSON.stringify(Object.fromEntries(ok.slice(i * SIZE, (i + 1) * SIZE))), parts, updatedAt: serverTimestamp(),
+    });
+  }
   return ok.length;
 }
 
 export async function fetchColors() {
-  const snap = await getDoc(doc(db, 'catalog', 'colors'));
-  return snap.exists() ? JSON.parse(snap.data().data || '{}') : {};
+  const first = await getDoc(doc(db, 'catalog', 'colors'));
+  if (!first.exists()) return {};
+  const rest = await Promise.all(Array.from({ length: (first.data().parts || 1) - 1 }, (_, i) => getDoc(doc(db, 'catalog', `colors_${i + 1}`))));
+  return Object.assign({}, ...[first, ...rest].map((d) => JSON.parse(d.data()?.data || '{}')));
 }

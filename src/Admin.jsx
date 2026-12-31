@@ -1,5 +1,3 @@
-import GuestsPanel from './GuestsPanel';
-import { userRef } from './userRef';
 import useMedia from './useMedia';
 import { publishCatalog, publishSets, publishColors } from './catalog';
 import { useState, useEffect, useCallback } from 'react';
@@ -7,7 +5,7 @@ import {
   collection, query, orderBy, limit, getDocs,
   doc, updateDoc, getDoc, where, startAfter,
   setDoc, addDoc, serverTimestamp, deleteDoc,
-  increment, writeBatch, onSnapshot,
+  increment, writeBatch, onSnapshot, deleteField,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { useAuth } from './App';
@@ -89,7 +87,7 @@ function StatsTab() {
   useEffect(() => {
     (async () => {
       try {
-        const snap  = await getDocs(collection(db, 'users'));
+        const snap  = await withPrivate(await getDocs(collection(db, 'users')));
         const users = snap.docs.map(d => d.data());
         const now   = Date.now();
         const day   = 86400000;
@@ -103,7 +101,7 @@ function StatsTab() {
           wwLinked:   users.filter(u => u.ww?.verified).length,
           google:     users.filter(u => u.authType === 'google').length,
           wwAuth:     users.filter(u => u.authType === 'ww').length,
-          guests:     (await getDocs(collection(db, 'guests'))).size,
+          guests:     users.filter(u => u.authType === 'guest').length,
           totalCoins: users.reduce((s, u) => s + (u.coins || 0), 0),
         });
       } catch {}
@@ -173,38 +171,38 @@ function UserDetail({ selected, onRefresh, onToast }) {
   };
 
   const banUser    = run(async () => {
-    await updateDoc(userRef(selected.id), { isBanned:true, banReason:banReason||'Kural ihlali', bannedAt:serverTimestamp() });
+    await updateDoc(doc(db,'users',selected.id), { isBanned:true, banReason:banReason||'Kural ihlali', bannedAt:serverTimestamp() });
     onToast('Kullanıcı banlandı'); setBanReason(''); setConfirmBan(false); onRefresh();
   });
   const unbanUser  = run(async () => {
-    await updateDoc(userRef(selected.id), { isBanned:false, banReason:null });
+    await updateDoc(doc(db,'users',selected.id), { isBanned:false, banReason:null });
     onToast('Ban kaldırıldı'); onRefresh();
   });
   const sendCoins  = run(async () => {
     const amt = parseInt(coinAmt); if (!amt||amt<=0) return;
-    const snap = await getDoc(userRef(selected.id));
-    await updateDoc(userRef(selected.id), { coins:(snap.data()?.coins||0)+amt });
+    const snap = await getDoc(doc(db,'users',selected.id));
+    await updateDoc(doc(db,'users',selected.id), { coins:(snap.data()?.coins||0)+amt });
     try { await addDoc(collection(db,'notifications'), { userId:selected.id, type:'coin_received', fromUserId:'admin', fromDisplayName:'Admin', data:{ amount:amt, message:coinMsg||'Admin hediyesi' }, read:false, createdAt:serverTimestamp() }); } catch {}
     onToast(`+${amt} 🪙 gönderildi`); setCoinAmt(''); setCoinMsg(''); onRefresh();
   });
   const takeCoins  = run(async () => {
     const amt = parseInt(coinAmt); if (!amt||amt<=0) return;
-    const snap = await getDoc(userRef(selected.id));
-    await updateDoc(userRef(selected.id), { coins:Math.max(0,(snap.data()?.coins||0)-amt) });
+    const snap = await getDoc(doc(db,'users',selected.id));
+    await updateDoc(doc(db,'users',selected.id), { coins:Math.max(0,(snap.data()?.coins||0)-amt) });
     onToast(`-${amt} 🪙 alındı`); setCoinAmt(''); onRefresh();
   });
   const saveName   = run(async () => {
     if (!nameVal.trim()) return;
-    await updateDoc(userRef(selected.id), { displayName:nameVal.trim() });
+    await updateDoc(doc(db,'users',selected.id), { displayName:nameVal.trim() });
     onToast('İsim güncellendi'); setNameEdit(false); onRefresh();
   });
   const toggleAdmin = run(async () => {
     const next = !selected.isAdmin;
-    await updateDoc(userRef(selected.id), { isAdmin:next });
+    await updateDoc(doc(db,'users',selected.id), { isAdmin:next });
     onToast(next ? '✅ Admin yapıldı' : 'Admin yetkisi kaldırıldı'); onRefresh();
   });
   const unlinkWW   = run(async () => {
-    await updateDoc(userRef(selected.id), { ww:null });
+    await updateDoc(doc(db,'users',selected.id), { ww:null });
     onToast('WW bağlantısı kaldırıldı'); onRefresh();
   });
 
@@ -220,7 +218,7 @@ function UserDetail({ selected, onRefresh, onToast }) {
     } else {
       next = [...userRegions, r].sort((a, b) => a - b);
     }
-    await updateDoc(userRef(selected.id), { regions: next });
+    await updateDoc(doc(db,'users',selected.id), { regions: next });
     onToast(`Bölge güncellendi: ${next.map(x => 'B'+x).join(', ')}`); onRefresh();
   });
 
@@ -433,7 +431,7 @@ function UsersTab() {
 
   const refreshSelected = async () => {
     if (!selected) return;
-    const snap = await getDoc(userRef(selected.id));
+    const snap = await getDoc(doc(db,'users',selected.id));
     if (snap.exists()) {
       const u = {id:snap.id,...snap.data()};
       setSelected(u);
@@ -992,8 +990,8 @@ function BroadcastTab() {
           data:{ message:msg, amount:coins?parseInt(coins):undefined }, read:false, createdAt:serverTimestamp(),
         });
         if (coins && parseInt(coins)>0) {
-          const snap = await getDoc(userRef(uid.trim()));
-          if (snap.exists()) await updateDoc(userRef(uid.trim()), { coins:(snap.data().coins||0)+parseInt(coins) });
+          const snap = await getDoc(doc(db,'users',uid.trim()));
+          if (snap.exists()) await updateDoc(doc(db,'users',uid.trim()), { coins:(snap.data().coins||0)+parseInt(coins) });
         }
         showToast('Bildirim gönderildi ✓');
       } else {
@@ -1004,7 +1002,7 @@ function BroadcastTab() {
             userId:d.id, type, fromUserId:'admin', fromDisplayName:'Admin',
             data:{ message:msg, amount:coins?parseInt(coins):undefined }, read:false, createdAt:serverTimestamp(),
           });
-          if (coins && parseInt(coins)>0) batch.update(userRef(d.id), { coins:increment(parseInt(coins)) });
+          if (coins && parseInt(coins)>0) batch.update(doc(db,'users',d.id), { coins:increment(parseInt(coins)) });
           count++;
           if (count%450===0) { await batch.commit(); batch=writeBatch(db); }
         }
@@ -1123,10 +1121,9 @@ function SettingsTab() {
         <Toggle label="Google ile Giriş" value={cfg.googleAuthEnabled!==false} onChange={v=>save({googleAuthEnabled:v})} />
         <Toggle label="Wolvesville ile Giriş" value={cfg.wwAuthEnabled!==false} onChange={v=>save({wwAuthEnabled:v})} />
         <Toggle label="Misafir Girişi" desc="Sadece isimle giriş; misafirler Bölge 2'ye atanır" value={cfg.guestAuthEnabled!==false} onChange={v=>save({guestAuthEnabled:v})} />
-        <GuestsPanel />
         <button style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, border: '1px solid #ef4444', background: 'transparent', color: '#f87171', cursor: 'pointer' }} onClick={async () => {
           try {
-            const { docs } = await getDocs(query(collection(db, 'guests'), where('authType', '==', 'guest')));
+            const { docs } = await withPrivate(await getDocs(query(collection(db, 'users'), where('authType', '==', 'guest'))));
             if (!docs.length || !window.confirm(`${docs.length} misafir hesabı silinsin mi?`)) return;
             for (let i = 0; i < docs.length; i += 400) {
               const batch = writeBatch(db);
@@ -1178,6 +1175,10 @@ function SettingsTab() {
             input.value = '';
           }} />
         </label>
+        <button onClick={async () => { try { window.alert(`${await movePrivate()} kayıt taşındı`); } catch (e) { window.alert(e.message); } }}
+          style={{ padding:'9px 18px', borderRadius:9, border:'none', background:'rgba(124,58,237,0.15)', color:'#a78bfa', fontSize:12, fontWeight:700, cursor:'pointer', marginRight:8 }}>
+          🔒 Gizli bilgileri taşı
+        </button>
         <button onClick={()=>save({itemsVersion:`v${Date.now()}`})} disabled={busy}
           style={{ padding:'9px 18px', borderRadius:9, border:'none', background:'rgba(124,58,237,0.15)', color:'#a78bfa', fontSize:12, fontWeight:700, cursor:'pointer' }}>
           {busy?<Spinner size={13}/>:'🔄 Cache Versiyonunu Güncelle'}
@@ -1219,8 +1220,9 @@ function GuestsTab() {
   const showToast = (msg, ok=true) => { setToast({msg,ok}); setTimeout(()=>setToast(null),3000); };
 
   useEffect(() => onSnapshot(
-    query(collection(db, 'guests'), where('authType','==','guest')),
-    snap => {
+    query(collection(db,'users'), where('authType','==','guest')),
+    async raw => {
+      const snap = await withPrivate(raw);
       const rows = snap.docs.map(d => ({ id:d.id, ...d.data() }));
       rows.sort((a,b) => tsToMs(b.lastLoginAt) - tsToMs(a.lastLoginAt));
       setGuests(rows); setLoading(false);
@@ -1374,6 +1376,30 @@ const TABS = [
   {id:'wwapi',     label:'🔌 WW API'},
   {id:'settings',  label:'⚙️ Ayarlar'},
 ];
+
+const PRIVATE = ['ipv4', 'ipv6', 'ipHistory', 'device'];
+
+async function withPrivate(snap) {
+  const priv = {};
+  try { (await getDocs(collection(db, 'userPrivate'))).forEach((d) => { priv[d.id] = d.data(); }); } catch { /* yetki yoksa boş */ }
+  const docs = snap.docs.map((d) => ({ id: d.id, ref: d.ref, data: () => ({ ...d.data(), ...priv[d.id] }) }));
+  return { docs, size: docs.length, empty: !docs.length, forEach: (fn) => docs.forEach(fn) };
+}
+
+// Eski kayıtlardaki IP/cihaz bilgisini userPrivate'a taşır
+async function movePrivate() {
+  const old = (await getDocs(collection(db, 'users'))).docs.filter((d) => PRIVATE.some((k) => k in d.data()));
+  for (let i = 0; i < old.length; i += 200) {
+    const batch = writeBatch(db);
+    old.slice(i, i + 200).forEach((d) => {
+      const data = d.data();
+      batch.set(doc(db, 'userPrivate', d.id), Object.fromEntries(PRIVATE.filter((k) => k in data).map((k) => [k, data[k]])), { merge: true });
+      batch.update(d.ref, Object.fromEntries(PRIVATE.map((k) => [k, deleteField()])));
+    });
+    await batch.commit();
+  }
+  return old.length;
+}
 
 export default function Admin() {
   const { userDoc, setView, VIEWS } = useAuth();

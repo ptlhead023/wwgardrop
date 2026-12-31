@@ -1,4 +1,3 @@
-import { userRef } from './userRef';
 import { useState, useEffect, useRef } from 'react';
 import {
   doc, onSnapshot, setDoc, getDoc, collection, query,
@@ -70,9 +69,9 @@ function DeleteAccountModal({ user, userDoc, onClose, onDeleted }) {
 
       // Arkadaş listelerinden çıkar
       for (const fid of (userDoc?.friends || [])) {
-        const fSnap = await getDoc(userRef(fid));
+        const fSnap = await getDoc(doc(db, 'users', fid));
         if (fSnap.exists()) {
-          batch.update(userRef(fid), {
+          batch.update(doc(db, 'users', fid), {
             friends: (fSnap.data().friends || []).filter(id => id !== uid),
           });
         }
@@ -90,7 +89,7 @@ function DeleteAccountModal({ user, userDoc, onClose, onDeleted }) {
       nSnap.docs.forEach(d => batch.delete(d.ref));
 
       // Kullanıcı dokümanı sil
-      batch.delete(userRef(uid));
+      batch.delete(doc(db, 'users', uid));
       await batch.commit();
 
       if (userDoc?.authType === 'guest') forgetGuest();
@@ -220,7 +219,7 @@ export default function Profile() {
     let unsub = null; let cancelled = false;
     const t = setTimeout(() => {
       if (cancelled) return;
-      unsub = onSnapshot(userRef(user.uid), snap => {
+      unsub = onSnapshot(doc(db, 'users', user.uid), snap => {
         if (snap.exists()) setLiveDoc({ id: user.uid, ...snap.data() });
       }, () => {});
     }, 0);
@@ -288,18 +287,18 @@ export default function Profile() {
         updateData['ww.lastReceivedRoses'] = newRecv;
 
         if (coinsEarned > 0) {
-          await setDoc(userRef(user.uid), { ...updateData, coins: increment(coinsEarned) }, { merge: true });
+          await setDoc(doc(db, 'users', user.uid), { ...updateData, coins: increment(coinsEarned) }, { merge: true });
           await addDoc(collection(db, 'notifications'), {
             userId: user.uid, type: 'rose_income', read: false, createdAt: serverTimestamp(),
             data: { sentRoses: newSent, sentDiff, coinsEarned, nickChanged, newNick: nickChanged ? newUsername : null,
               message: `${sentDiff.toLocaleString()} yeni gülün ${coinsEarned.toLocaleString()} 🪙 altına dönüştürüldü!${nickChanged ? ` Nick: ${newUsername}` : ''}` },
           });
         } else {
-          await setDoc(userRef(user.uid), updateData, { merge: true });
+          await setDoc(doc(db, 'users', user.uid), updateData, { merge: true });
         }
         setSyncResult({ coinsEarned, sentDiff, sentRoses: newSent, rosesPrivate: false, nickChanged, newNick: nickChanged ? newUsername : null });
       } else {
-        await setDoc(userRef(user.uid), updateData, { merge: true });
+        await setDoc(doc(db, 'users', user.uid), updateData, { merge: true });
         setSyncResult({ rosesPrivate: true, coinsEarned: 0, nickChanged, newNick: nickChanged ? newUsername : null });
       }
 
@@ -322,12 +321,12 @@ export default function Profile() {
     if (t.length < 2)  return setNameErr('En az 2 karakter.');
     if (t.length > 24) return setNameErr('En fazla 24 karakter.');
     setNameBusy(true); setNameErr('');
-    try { await setDoc(userRef(user.uid), { displayName: t }, { merge: true }); await refreshUserDoc(); setNameEdit(false); }
+    try { await setDoc(doc(db, 'users', user.uid), { displayName: t }, { merge: true }); await refreshUserDoc(); setNameEdit(false); }
     catch { setNameErr('Kaydedilemedi.'); }
     finally { setNameBusy(false); }
   };
 
-  const toggleField = (field, cur) => setDoc(userRef(user.uid), { [field]: !cur }, { merge: true });
+  const toggleField = (field, cur) => setDoc(doc(db, 'users', user.uid), { [field]: !cur }, { merge: true });
 
   const wwData       = d?.ww;
   const rosesPrivate = wwData?.rosesPrivate === true;

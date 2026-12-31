@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { signInAnonymously, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { initializeFirestore, CACHE_SIZE_UNLIMITED } from 'firebase/firestore';
 
 export const firebaseConfig = {
@@ -14,6 +14,14 @@ export const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 export const auth     = getAuth(app);
+
+// Her ziyaretçinin bir kimliği olsun (Console'da Anonymous açık olmalı)
+export async function ensureAuth() {
+  try {
+    await auth.authStateReady();
+    if (!auth.currentUser) await signInAnonymously(auth);
+  } catch (e) { console.warn('anonim giriş kapalı:', e.code); }
+}
 export const provider = new GoogleAuthProvider();
 
 // experimentalAutoDetectLongPolling yerine experimentalForceLongPolling kullan
